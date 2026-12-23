@@ -7,10 +7,11 @@ prioritized over feature work.
 
 ## Status
 
-This package has **not yet been published to npm** and has **not yet had
-an independent security review**. `version` is intentionally pinned at
-`0.0.0` and no GitHub release has been cut. Treat anything built on top of
-it today as pre-review, unreviewed code -- see the README's "Known
+This package is **published to npm** as `@johnhenry/safe-fragment`, with
+provenance, from GitHub releases; `0.0.0` (2026-10-03) was the first
+release. The security review
+([safe-fragment#1](https://github.com/johnhenry/safe-fragment/issues/1))
+was signed off by the maintainer on 2026-10-01. See the README's "Known
 limitations" and "What still needs human review" sections before relying
 on it for real user content.
 
@@ -64,5 +65,4 @@ doc comment and ADR 0001).
 
 ## Supported versions
 
-Pre-1.0: only the latest published version (once publishing begins) is
-supported. There is no long-term-support branch yet.
+Pre-1.0: only the latest published version is supported. There is no long-term-support branch yet.

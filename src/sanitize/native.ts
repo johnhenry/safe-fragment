@@ -57,12 +57,23 @@ interface Inventory {
   attributes: Map<string, number>;
 }
 
-function inventoryOf(root: ParentNode): Inventory {
+/**
+ * Counts elements and attributes by name. A subtree that `enforceProfile` removes whole is counted as its root
+ * element only: neither the root's attributes nor anything below it is a removal of its own (DOMPurify reports
+ * such a subtree as one removed element too).
+ */
+function inventoryOf(root: ParentNode, dropsWithSubtree: (el: Element) => boolean): Inventory {
   const elements = new Map<string, number>();
   const attributes = new Map<string, number>();
+  let dropped: Element | undefined;
   for (const el of root.querySelectorAll("*")) {
+    if (dropped?.contains(el)) continue;
     const tag = el.localName;
     elements.set(tag, (elements.get(tag) ?? 0) + 1);
+    if (dropsWithSubtree(el)) {
+      dropped = el;
+      continue;
+    }
     for (const attr of el.attributes) {
       const key = `${tag}\u0000${attr.name.toLowerCase()}`;
       attributes.set(key, (attributes.get(key) ?? 0) + 1);
@@ -86,11 +97,11 @@ function inventoryOf(root: ParentNode): Inventory {
  * There is no way to detect enforcement without triggering it, so no gated
  * sink is ever used, anywhere (ADR 0007, safe-fragment#8).
  */
-function parseInputInventory(html: string, inert: Document): Inventory | undefined {
+function parseInputInventory(html: string, inert: Document, dropsWithSubtree: (el: Element) => boolean): Inventory | undefined {
   try {
     const probe = inert.createElement("div") as unknown as SetHTMLCapableElement;
     probe.setHTML(html, { sanitizer: { removeElements: [] } as NativeSanitizerConfig });
-    return inventoryOf(probe);
+    return inventoryOf(probe, dropsWithSubtree);
   } catch {
     return undefined;
   }
@@ -139,6 +150,6 @@ export function sanitizeWithNative(doc: Document, html: string, baseline: Baseli
   const frag = inert.createDocumentFragment();
   while (container.firstChild) frag.appendChild(container.firstChild);
 
-  const removed = diffInventories(parseInputInventory(html, inert), inventoryOf(frag));
+  const removed = diffInventories(parseInputInventory(html, inert, baseline.dropsWithSubtree), inventoryOf(frag, baseline.dropsWithSubtree));
   return { fragment: frag, removedElements: removed.elements, removedAttributes: removed.attributes };
 }

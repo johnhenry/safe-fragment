@@ -1,8 +1,8 @@
-import { DROP_SUBTREE_ELEMENTS } from "./dangerous.js";
+import { DROP_SUBTREE_ELEMENTS, HTML_NAMESPACE } from "./dangerous.js";
 import type { ProfileDefinition } from "../policy/profile.js";
 import { matchCustomElement } from "../policy/profile.js";
 import { isProfileDropElement } from "./enforce.js";
-import { MATHML_ELEMENTS, SVG_ELEMENTS, XLINK_NAMESPACE } from "../policy/foreign.js";
+import { MATHML_ELEMENTS, MATHML_NAMESPACE, SVG_ELEMENTS, SVG_NAMESPACE, XLINK_NAMESPACE } from "../policy/foreign.js";
 
 /**
  * Builds a baseline structural allowlist (element + attribute names only --
@@ -31,6 +31,12 @@ export interface BaselineConfig {
   customElementTagCheck: (tag: string) => boolean;
   /** Tags the profile drops with their subtree in `enforceProfile` (`dropElements`); DOMPurify must not unwrap them first or their text would leak. */
   profileDropElementCheck: (tag: string) => boolean;
+  /**
+   * Whether `enforceProfile` removes this element together with its whole subtree whatever it contains: a dangerous
+   * container, a profile `dropElements` name, or foreign content the profile did not opt in to. The native report
+   * uses it so that what sits inside such a subtree is not listed as separate removals (DOMPurify lists the root only).
+   */
+  dropsWithSubtree: (el: Element) => boolean;
 }
 
 export function buildBaselineConfig(profile: ProfileDefinition): BaselineConfig {
@@ -77,7 +83,23 @@ export function buildBaselineConfig(profile: ProfileDefinition): BaselineConfig 
     }
   }
 
+  const dropSubtree = new Set<string>(DROP_SUBTREE_ELEMENTS);
+  const dropsWithSubtree = (el: Element): boolean => {
+    const tag = el.localName.toLowerCase();
+    const listed = dropSubtree.has(tag) || isProfileDropElement(profile, tag);
+    if (el.namespaceURI === HTML_NAMESPACE) return listed && !(tag in profile.elements);
+    const table =
+      el.namespaceURI === SVG_NAMESPACE && profile.svg === "static"
+        ? SVG_ELEMENTS
+        : el.namespaceURI === MATHML_NAMESPACE && profile.mathml === "presentation"
+          ? MATHML_ELEMENTS
+          : undefined;
+    // Foreign content the profile did not opt in to always goes; opted in, an element outside the allowlist follows ADR 0004.
+    return table === undefined || (table[el.localName] === undefined && listed);
+  };
+
   return {
+    dropsWithSubtree,
     nativeAttributes: [...new Set([...allowedAttributes, ...nativeExtra]), ...(xlink ? [{ name: "href", namespace: XLINK_NAMESPACE }] : [])],
     // `svg` and `math` are on the shared drop list; the native engine's removeElements matches them in the foreign
     // namespace too, so an opted-in profile must take them off the engine's list (enforceProfile then decides).
