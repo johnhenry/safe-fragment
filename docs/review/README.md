@@ -127,7 +127,7 @@ Stricter than default (for completeness): `ALLOW_DATA_ATTR: false`, `ALLOW_SELF_
 required (with `false`, an explicit `ALLOWED_TAGS` list silently deletes every text node, ADR 0002), `WHOLE_DOCUMENT: false`,
 `RETURN_DOM_FRAGMENT: true`. Not set (so DOMPurify's defaults apply): `SAFE_FOR_XML` (on: DOMPurify's mXSS heuristics stay active,
 and are the origin of D3), `SAFE_FOR_TEMPLATES`, `USE_PROFILES`, `ADD_TAGS`/`ADD_ATTR`, `FORBID_TAGS`/`FORBID_ATTR`, `NAMESPACE`,
-`PARSER_MEDIA_TYPE`, `IN_PLACE`. DOMPurify is pinned to an exact version (`3.4.16`).
+`PARSER_MEDIA_TYPE`, `IN_PLACE`. DOMPurify is pinned to an exact version (`3.5.1`).
 
 The native engine's config (`native.ts:121`) is a blocklist for elements (the drop list, plus the camelCase foreign names) and an
 allowlist for attributes with `comments: false`, `dataAttributes: false`; it uses the current spec key names (the pre-2024 names are

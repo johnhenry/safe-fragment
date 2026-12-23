@@ -14,7 +14,7 @@ export interface RegisterSafeFragmentOptions {
   /**
    * Supplies the DOMPurify factory for the fallback engine, for pages with no
    * bundler or import map (Safari has no native `setHTML`, so this is its
-   * default path): `loadDOMPurify: () => import("https://esm.sh/dompurify@3.4.16").then((m) => m.default)`.
+   * default path): `loadDOMPurify: () => import("https://esm.sh/dompurify@3.5.1").then((m) => m.default)`.
    * Without it, the bare specifier `dompurify` must resolve (import map or bundler).
    */
   loadDOMPurify?: DOMPurifyLoader;

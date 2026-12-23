@@ -77,12 +77,12 @@
     "url": "https://github.com/johnhenry/safe-fragment/issues"
   },
   "dependencies": {
-    "dompurify": "3.4.16"
+    "dompurify": "3.5.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.3",
-    "@vitest/browser": "^5.0.2",
-    "@vitest/browser-playwright": "^5.0.2",
+    "@vitest/browser": "^5.1.2",
+    "@vitest/browser-playwright": "^5.1.2",
     "eslint": "^10.11.0",
     "eslint-config-prettier": "^10.1.8",
     "playwright": "^1.63.0",
@@ -90,6 +90,6 @@
     "tsup": "^8.5.1",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.71.0",
-    "vitest": "^5.0.2"
+    "vitest": "^5.1.2"
   }
 }

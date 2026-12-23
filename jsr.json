@@ -4,7 +4,7 @@
   "license": "MIT",
   "exports": "./src/index.ts",
   "imports": {
-    "dompurify": "npm:dompurify@3.4.16"
+    "dompurify": "npm:dompurify@3.5.1"
   },
   "publish": {
     "include": ["src/**/*.ts", "README.md", "LICENSE", "CHANGELOG.md", "jsr.json"],
