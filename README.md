@@ -20,7 +20,7 @@ assigns untrusted strings through `innerHTML`, `outerHTML`,
 `insertAdjacentHTML`, `setHTMLUnsafe`, or any equivalent unsafe sink --
 see [Security model](#security-model) below.
 
-> **Status: `0.0.0` published to npm on 2026-10-03 (with provenance). Security review signed off by the
+> **Status: published to npm with provenance since `0.0.0` (2026-10-03). Security review signed off by the
 > maintainer on 2026-10-01** ([safe-fragment#1](https://github.com/johnhenry/safe-fragment/issues/1),
 > [review packet](docs/review/README.md)). See [Known limitations](#known-limitations) and
 > [What still needs human review](#what-still-needs-human-review) before relying on it. See
@@ -53,8 +53,8 @@ npm install @johnhenry/safe-fragment
 ```
 
 **Provenance.** A new package: never published under any other name, and
-`0.0.0` is the unreleased development version (there is nothing on npm yet),
-so there is no earlier name or version to migrate from.
+`0.0.0` (2026-10-03) was its first release, so there is no earlier name or
+version to migrate from.
 
 `dompurify` (pinned to an exact version) is a normal dependency, installed
 automatically; it is loaded lazily, only on browsers without

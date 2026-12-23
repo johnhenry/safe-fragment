@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: the native engine's report listed what was inside a subtree that was removed whole** (`b1085ad`). Foreign content the profile does not opt in to survives the native engine and is dropped by `enforceProfile`, so attributes the engine had stripped inside it were reported as removed attributes (`circle[r]` for a dropped `<svg>`), and the descendants of a container the engine removed were reported as removed elements (`option` for a dropped `<select>`). The report now lists such a subtree as its root element only, as the DOMPurify engine does. Diagnostic only: the sanitized output is unchanged (`test/security/report-precision.test.ts`).
+- Docs: `SECURITY.md`, the README's status line and Install note, and the `0.0.0` preamble below no longer say the package is unpublished.
+
 ## 0.0.1 (2026-10-03)
 
 - **Fixed: the parse realm still reported CSP violations on Chromium, to its own document** (`24f0921`, [ADR 0013](docs/adr/0013-detached-parse-realm.md), corrects [ADR 0012](docs/adr/0012-parse-realm-iframe-for-csp.md) and the [#13](https://github.com/johnhenry/safe-fragment/issues/13) entry below). The hidden `about:blank` iframe inherits the page's CSP, `report-uri`/`report-to` included, so parsing in its documents raised every violation the page would have (`style-src-attr` twice per render for a `style=` attribute on the native engine; `style-src-elem`/`base-uri` too on DOMPurify): a console error and a CSP report each, dispatched to the iframe's document, which the test never watched. Nothing was ever applied (the style was blocked, then removed), and the reports went only to the page's own endpoints, but the README's "produces no CSP violations" was false. On Chromium the iframe is now removed in the same task that makes it (DOMPurify created and its Trusted Types policy registered first); documents of a detached window have no policy context and report nothing. Off Chromium a forced `inertRealm: "iframe"` keeps the attached iframe (WebKit's Trusted Types policies stop working in a detached window). Footprint: nothing stays in `<html>`; an observer sees one iframe inserted and removed per document. The CSP and Trusted Types violation tests now watch the page and every iframe inserted into it (`test/helpers/csp.ts`).
@@ -9,12 +14,12 @@
 **Security review signed off by the maintainer on 2026-10-01** ([#1](https://github.com/johnhenry/safe-fragment/issues/1); reviewer packet in `docs/review/`). Published to npm on 2026-10-03, with provenance (GitHub release [v0.0.0](https://github.com/johnhenry/safe-fragment/releases/tag/v0.0.0)).
 
 **Provenance.** `@johnhenry/safe-fragment` is a new package: never published
-under any other name, and nothing is on npm yet. `0.0.0` is the unreleased
-development version; the first release waits for an independent security
-review ([safe-fragment#1](https://github.com/johnhenry/safe-fragment/issues/1)).
+under any other name. `0.0.0` was its first release; the sections below were
+written before it, while the package was unpublished and waiting for the
+security review ([safe-fragment#1](https://github.com/johnhenry/safe-fragment/issues/1)).
 This entry covers the initial build (`1d620aa`) and the audit-driven pass
-after it. Because nothing was ever published, the breaking changes below break
-nobody.
+after it. Because nothing had been published before `0.0.0`, the breaking
+changes below broke nobody.
 
 ### Review-readiness, email, SVG/MathML, class allowlist, budgets (2026-10-01)
 
