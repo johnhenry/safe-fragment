@@ -63,3 +63,43 @@ Trusted Types are still enforced on a detached window's `DOMParser` (a string is
 - The `userAgentData` proxy now also decides whether to detach. If a future Chromium starts checking CSP for detached contexts, or WebKit starts
   reporting, the test that watches every document fails rather than going quiet.
 - `"document"` is unchanged and still reports the irreducible set pinned in the test.
+
+## Addendum (2026-12-23): `on*` attributes and `script-src-attr` (safe-fragment#18)
+
+A report said that sanitizing input with `on*` attributes raised two `script-src-attr` violations per handler under a `script-src` without
+`'unsafe-inline'`. It is the same mechanism as `style-src-attr` above, in one Chromium line, and it reaches the page only where the detached realm
+is not used.
+
+When the browser checks an inline handler against the policy differs by version. Measured with a plain `setAttribute("onclick", …)` and with
+`setHTML`/`DOMParser` parses, policy `script-src '<hash>'`:
+
+| browser                                  | checks an `on*` attribute                                                                                                                     |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chromium 153.0.8010.12                   | only when the handler is about to run (never, for markup that is sanitized)                                                                   |
+| Chromium 156.0.8078.4 and 156.0.8078.129 | when the attribute is set, in every document that shares the page's execution context (the same contexts as `style-src-attr`)                 |
+| Chrome 159.0.8154.113, 162.0.8234.0      | when the attribute is set on an element of the live document; not in `createHTMLDocument`, `<template>`, `DOMParser` or `parseHTML` documents |
+| Firefox 155.0                            | when it is set with `setAttribute` on an element of the live document; not in any parse, and not in an inert document                         |
+
+In all of them, documents of the detached realm report nothing. So, per `on*` attribute in the input (`<safe-fragment>` and `sanitizeToFragment`,
+`main` at `084cf2b` and the published `0.0.0` and `0.0.1`):
+
+| where the engines parse                                            | Chromium 153 | Chromium 156.0.8078       | Chrome 159, 162 | Firefox 155 |
+| ------------------------------------------------------------------ | ------------ | ------------------------- | --------------- | ----------- |
+| default (`"auto"`), an ordinary page                               | 0            | 0                         | 0               | 0           |
+| `inertRealm: "document"`                                           | 0            | 2 (native), 1 (DOMPurify) | 0               | 0           |
+| a sandboxed document without `allow-same-origin`, any `inertRealm` | 0            | 2 (native), 1 (DOMPurify) | 0               | 0           |
+
+The native engine parses twice per render (the sanitizing `setHTML` and the report's inventory parse), hence two. No handler is compiled or run in
+any row, Trusted Types violations stay at zero, and the output has no `on*` attribute.
+
+**Why the sandboxed row cannot be fixed here.** A document sandboxed without `allow-same-origin` has an opaque origin, and so does each
+`about:blank` iframe it creates, a different one: `contentDocument` is `null` and the realm cannot be captured. `getInertRealm` removes the iframe
+again and uses the page's own inert document, which is the documented fallback. Every other document such a page can make
+(`createHTMLDocument`, `new Document()`, a `<template>`'s, `DOMParser`'s, XML documents) shares its execution context and is checked the same way,
+so there is no context without a policy to parse in. Removing `on*` from the input before it is parsed would take an HTML tokenizer of our own in
+front of the browser's, which this package does not do (see Non-goals in `AGENTS.md`).
+
+**What changed.** Nothing in `src/`. `test/integration/csp-violations.test.ts` now runs the report's inputs under the report's policy on every engine
+and profile with the default options (zero violations in every document), covers the no-realm fallback (same output, no iframe left behind, nothing
+reported except `script-src-attr` on Chromium), and lists `script-src-attr` in the set `inertRealm: "document"` may report on Chromium for inputs
+with handlers. Before that, six tests of that file failed on Chromium 156.0.8078.4.

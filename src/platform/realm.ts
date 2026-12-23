@@ -16,7 +16,9 @@
  * at once. The native engine builds its inert documents from that detached window's `DOMImplementation`, DOMPurify
  * runs on that detached window. Untrusted markup is still only ever parsed into documents that have no browsing
  * context; nothing is left in the page. Everything falls back to the default realm when an iframe cannot be created
- * or reached (a sandboxed page, no `<html>` yet), so this can only remove noise.
+ * or reached (no `<html>` yet; a sandboxed document without `allow-same-origin`, whose `about:blank` child is
+ * cross-origin), so this can only remove noise. In that fallback Chromium reports what its parser reports for the
+ * page: `style-src-attr`, and on the Chromium 156 line `script-src-attr` for every `on*` attribute (safe-fragment#18).
  *
  * `"auto"` (the default) uses the iframe only on Chromium-based engines, the only ones that report. They are
  * recognized by `navigator.userAgentData`, which only Chromium defines; Firefox and Safari keep the default realm.
