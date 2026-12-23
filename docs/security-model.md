@@ -279,6 +279,12 @@ documented interpretation over silently overreaching" instruction:
   see the iframe inserted and removed once per document; `inertRealm: "document"` never adds it and
   accepts the reports (safe-fragment#13, pinned in `test/integration/csp-violations.test.ts`, which
   watches the page and every iframe inserted into it).
+  A sandboxed document without `allow-same-origin` cannot reach any iframe it makes, so it always
+  parses in its own inert document and gets the same reports as `inertRealm: "document"`. On the
+  Chromium 156 line that set includes `script-src-attr` for each `on*` attribute in the input
+  (the browser checks the attribute when the parser sets it; nothing is compiled or run, and the
+  attribute is removed). Chromium 153, Chrome 159 and 162 and Firefox 155 do not report it
+  (safe-fragment#18, [ADR 0013](adr/0013-detached-parse-realm.md#addendum-2026-12-23-on-attributes-and-script-src-attr-safe-fragment18)).
 - **Same-origin GET side effects from relative image URLs** under
   `article-v1`/`ui-v1` (safe-fragment#6); opt in to
   `blockRelativeAutoLoadUrls` via `deriveProfile`.
