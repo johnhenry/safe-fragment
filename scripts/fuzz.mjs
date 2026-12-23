@@ -10,6 +10,7 @@
 //   npm run fuzz -- --realm document                # where the engines parse: auto (default), iframe, document (ADR 0012)
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
 
 const args = process.argv.slice(2);
 function flag(name) {
@@ -33,6 +34,8 @@ console.log(`fuzz: seed=${seed} iterations=${env.VITE_SF_FUZZ_ITERATIONS} browse
 console.log(`fuzz: reproduce with  npm run fuzz -- --seed ${seed} --iterations ${env.VITE_SF_FUZZ_ITERATIONS}`);
 
 const require = createRequire(import.meta.url);
-const vitest = require.resolve("vitest/vitest.mjs");
+// vitest's export map has no entry for its CLI file, so resolve it through package.json's `bin` instead.
+const vitestPackage = require.resolve("vitest/package.json");
+const vitest = resolve(dirname(vitestPackage), require(vitestPackage).bin.vitest);
 const result = spawnSync(process.execPath, [vitest, "run", "--silent=false"], { stdio: "inherit", env });
 process.exit(result.status ?? 1);
