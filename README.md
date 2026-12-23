@@ -43,6 +43,7 @@ see [Security model](#security-model) below.
 - [Known limitations](#known-limitations)
 - [What still needs human review](#what-still-needs-human-review)
 - [Security model](#security-model)
+- [Development](#development)
 - [Family](#family)
 - [License](#license)
 
@@ -536,6 +537,37 @@ review ([safe-fragment#1](https://github.com/johnhenry/safe-fragment/issues/1)).
   [packet](docs/review/README.md)).
 
 Full detail: [docs/security-model.md](docs/security-model.md).
+
+## Development
+
+```bash
+npm ci                               # also builds dist/ (the prepare script)
+npx playwright install --with-deps   # Chromium, WebKit and Firefox, plus their system libraries
+npm test
+```
+
+Requirements:
+
+- **Node 26 or later, and npm** (`devEngines`; CI runs Node 26 on
+  `ubuntu-latest`).
+- **Playwright's Chromium, WebKit and Firefox.** `npm test` and
+  `npm run examples` run in real browsers (Vitest Browser Mode), not jsdom,
+  and by default in all three. `npm ci` installs the `playwright` package but
+  no browsers, so without the install command above every test file fails to
+  launch. `--with-deps` installs system libraries with the system package
+  manager and may ask for `sudo`; leave it off when the libraries are already
+  there. To run fewer engines, name them:
+  `SF_BROWSERS=chromium,webkit npm test`, after
+  `npx playwright install chromium webkit`.
+- **`git` and network access**, for `npm run test:dist` only: it installs the
+  committed `HEAD` of the checkout as a git dependency into a scratch
+  project, which downloads from the npm registry.
+
+`npm run lint`, `npm run typecheck`, `npm run build` and `npm run size` need
+only Node and npm.
+
+On NixOS the nixpkgs attributes are `playwright-driver.browsers` (through
+`PLAYWRIGHT_BROWSERS_PATH`, in place of `npx playwright install`) and `git`.
 
 ## Family
 
