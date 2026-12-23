@@ -5,6 +5,8 @@
 - **`dompurify` pin raised from `3.4.16` to `3.5.1`** ([#20](https://github.com/johnhenry/safe-fragment/issues/20)). `3.4.17` to `3.5.1` fix the advisories `npm audit` reported against the old pin (GHSA-c6gr-qvv4-5v3f, GHSA-cg2g-xh64-v4q7, GHSA-mrv2-3pqr-j5jr, GHSA-qm7q-q8h9-jg8q, GHSA-hrxw-jjj6-2g2j). They are in `PARSER_MEDIA_TYPE` XHTML mode, `SAFE_FOR_TEMPLATES` and `IN_PLACE`, none of which this package sets (`src/sanitize/dompurify.ts`), and `enforceProfile` runs after the engine either way. Release notes read for `3.4.17`, `3.4.18`, `3.5.0` and `3.5.1`: the listed behavior changes concern `SAFE_FOR_TEMPLATES`, `IN_PLACE`, `CUSTOM_ELEMENT_HANDLING`, `WHOLE_DOCUMENT`, DOM-node input and `sanitize()` called from inside a hook, none of which is used here (custom elements go through the `uponSanitizeElement` hook; input is always a string). The XSS, benign, email and foreign corpora, the engine-equivalence suite and the fuzzer pass unchanged on Chromium and WebKit. The version in `jsr.json`, the README's import-map and `mport` snippets, `docs/review/README.md` and the `loadDOMPurify` doc comment moved with it, and `test/package/dompurify-pin.test.ts` now fails when they disagree with `package.json` or the pin drops below `3.5.1`.
 - Dev dependencies: `vitest`, `@vitest/browser` and `@vitest/browser-playwright` raised to `^5.1.2` ([#20](https://github.com/johnhenry/safe-fragment/issues/20); GHSA-p458-7748-mcp3, GHSA-qxg6-89mg-rqv8, GHSA-xp26-3454-mjgp). Test tooling only; nothing published changes. `npm audit` reports 0 vulnerabilities.
 - Fixed: `npm run fuzz` exited with `ERR_PACKAGE_PATH_NOT_EXPORTED` before running anything. `scripts/fuzz.mjs` resolved `vitest/vitest.mjs`, which vitest's export map does not expose (5.0.2 and 5.1.2 alike); it now finds the CLI through `vitest/package.json`'s `bin`.
+- **Fixed: the native engine's report listed what was inside a subtree that was removed whole** (`b1085ad`). Foreign content the profile does not opt in to survives the native engine and is dropped by `enforceProfile`, so attributes the engine had stripped inside it were reported as removed attributes (`circle[r]` for a dropped `<svg>`), and the descendants of a container the engine removed were reported as removed elements (`option` for a dropped `<select>`). The report now lists such a subtree as its root element only, as the DOMPurify engine does. Diagnostic only: the sanitized output is unchanged (`test/security/report-precision.test.ts`).
+- Docs: `SECURITY.md`, the README's status line and Install note, and the `0.0.0` preamble below no longer say the package is unpublished.
 
 ## 0.0.1 (2026-10-03)
 
@@ -15,12 +17,12 @@
 **Security review signed off by the maintainer on 2026-10-01** ([#1](https://github.com/johnhenry/safe-fragment/issues/1); reviewer packet in `docs/review/`). Published to npm on 2026-10-03, with provenance (GitHub release [v0.0.0](https://github.com/johnhenry/safe-fragment/releases/tag/v0.0.0)).
 
 **Provenance.** `@johnhenry/safe-fragment` is a new package: never published
-under any other name, and nothing is on npm yet. `0.0.0` is the unreleased
-development version; the first release waits for an independent security
-review ([safe-fragment#1](https://github.com/johnhenry/safe-fragment/issues/1)).
+under any other name. `0.0.0` was its first release; the sections below were
+written before it, while the package was unpublished and waiting for the
+security review ([safe-fragment#1](https://github.com/johnhenry/safe-fragment/issues/1)).
 This entry covers the initial build (`1d620aa`) and the audit-driven pass
-after it. Because nothing was ever published, the breaking changes below break
-nobody.
+after it. Because nothing had been published before `0.0.0`, the breaking
+changes below broke nobody.
 
 ### Review-readiness, email, SVG/MathML, class allowlist, budgets (2026-10-01)
 

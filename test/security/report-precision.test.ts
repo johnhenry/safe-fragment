@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { sanitize } from "../../src/sanitize/index.js";
-import { getProfile } from "../../src/policy/registry.js";
+import { deriveProfile, getProfile } from "../../src/policy/registry.js";
 import { hasNativeSanitizer } from "../../src/sanitize/capabilities.js";
 import { BENIGN_CORPUS } from "../fixtures/benign-corpus.js";
 
@@ -49,6 +49,10 @@ describe("report parity: both engines list the same genuinely removed nodes", ()
     ["dangerous containers", "<p>a</p><style>p{}</style><textarea>t</textarea>"],
     ["disallowed attributes", '<p style="color:red" data-x="1" foo="2">a</p>'],
     ["inside a table-less profile", "<table><tr><td>c</td></tr></table>"],
+    ["a foreign subtree with attributes", '<svg viewBox="0 0 2 2"><circle r="1"/></svg>t'],
+    ["a foreign subtree next to a disallowed attribute", '<div><svg><g fill="red"><circle r="1"/></g></svg><p style="color:red">a</p></div>'],
+    ["MathML with attributes", '<p>a</p><math><mi mathvariant="bold">x</mi></math>'],
+    ["elements inside a dangerous container", '<p>a</p><select name="s"><option value="1">o</option><option>p</option></select>'],
   ];
   for (const [label, input] of inputs) {
     it(label, async () => {
@@ -57,6 +61,49 @@ describe("report parity: both engines list the same genuinely removed nodes", ()
       const key = (x: { tag: string; attribute?: string }): string => `${x.tag}.${x.attribute ?? ""}`;
       expect(d!.report.removedElements.map(key).sort()).toEqual(n!.report.removedElements.map(key).sort());
       expect(d!.report.removedAttributes.map(key).sort()).toEqual(n!.report.removedAttributes.map(key).sort());
+    });
+  }
+});
+
+describe("report precision: a subtree that is removed whole is one removed element", () => {
+  const key = (x: { tag: string; attribute?: string }): string => `${x.tag}.${x.attribute ?? ""}`;
+  const rich = deriveProfile("article-v1", { name: "report-precision-rich-v1", svg: "static", mathml: "presentation" });
+
+  for (const engine of engines) {
+    describe(`engine: ${engine}`, () => {
+      for (const name of ["article-v1", "ui-v1"]) {
+        it(`${name}: nothing inside a dropped <svg> or <math> is listed`, async () => {
+          const svg = await sanitize(document, '<svg viewBox="0 0 2 2"><g fill="red"><circle r="1"/></g></svg>t', getProfile(name)!, { forceEngine: engine });
+          expect(svg.report.removedElements.map(key)).toEqual(["svg."]);
+          expect(svg.report.removedAttributes).toEqual([]);
+          const math = await sanitize(document, '<math><mi mathvariant="bold">x</mi></math>t', getProfile(name)!, { forceEngine: engine });
+          expect(math.report.removedElements.map(key)).toEqual(["math."]);
+          expect(math.report.removedAttributes).toEqual([]);
+        });
+
+        it(`${name}: a disallowed attribute outside the dropped subtree is still listed`, async () => {
+          const { report } = await sanitize(document, '<p style="color:red">a</p><svg><circle r="1"/></svg><p foo="1">b</p>', getProfile(name)!, {
+            forceEngine: engine,
+          });
+          expect(report.removedElements.map(key)).toEqual(["svg."]);
+          expect(report.removedAttributes.map(key).sort()).toEqual(["p.foo", "p.style"]);
+        });
+
+        it(`${name}: a dangerous container is listed once, without its descendants`, async () => {
+          const { report } = await sanitize(document, '<p>a</p><select name="s"><option value="1">o</option></select>', getProfile(name)!, {
+            forceEngine: engine,
+          });
+          expect(report.removedElements.map(key)).toEqual(["select."]);
+          expect(report.removedAttributes).toEqual([]);
+        });
+      }
+
+      it("opted-in SVG: a disallowed attribute on a kept element is still listed", async () => {
+        const { fragment, report } = await sanitize(document, '<svg viewBox="0 0 2 2"><circle r="1" foo="1"/></svg>', rich, { forceEngine: engine });
+        expect(fragment.querySelector("circle")?.getAttribute("r")).toBe("1");
+        expect(report.removedElements).toEqual([]);
+        expect(report.removedAttributes.map(key)).toEqual(["circle.foo"]);
+      });
     });
   }
 });
