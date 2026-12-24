@@ -16,6 +16,8 @@ export interface SafeFragmentElementDeps {
   fetchCapability: FetchCapability;
   /** Longest source (UTF-16 code units) accepted from `.html`/`<template>`/`content`/fetched text. */
   maxInputLength?: number;
+  /** Most `<` characters accepted from any source; see `SanitizeOptions.maxMarkupCount`. */
+  maxMarkupCount?: number;
   /** Resolver for `cid:` URLs (email-v1); see `CidResolver`. */
   resolveCid?: CidResolver;
   /** Where the engines parse; see `SanitizeOptions.inertRealm`. Default `"auto"`. */
@@ -365,6 +367,7 @@ export function createSafeFragmentElementClass(
         sanitizeResult = await sanitize(this.ownerDocument, rawHtml, profileDef, {
           truncated: false,
           maxInputLength,
+          maxMarkupCount: deps.maxMarkupCount,
           idPolicy,
           resolveCid: deps.resolveCid,
           inertRealm: deps.inertRealm,
