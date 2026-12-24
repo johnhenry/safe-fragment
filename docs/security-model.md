@@ -54,7 +54,8 @@ of it.
 4. **Fetch** (`src` only; see "The `src` fetch" below).
 5. **Size check.** The string must be at most `maxInputLength` UTF-16 code
    units (default 1,000,000) and, for `mode: "html"` profiles, hold at most
-   `maxMarkupCount` `<` characters (default 6,500), else `SOURCE_TOO_LARGE`.
+   `maxMarkupCount` `<` characters (default 6,500) and no tag with more than
+   `maxAttributesPerTag` attributes (default 250), else `SOURCE_TOO_LARGE`.
    See "Cost and denial of service".
 6. **Sanitization** (`src/sanitize/index.ts`):
    - `mode: "text"` profiles (`plain-text-v1`) skip this whole pipeline:
@@ -233,6 +234,14 @@ component with its own policy name (`safe-fragment-sandbox`); see the README.
   and comment needs a `<`, so this caps the number of nodes the markup spells
   out without parsing it. It overcounts: an end tag has one too, and so does
   text such as `a < b`. `mode: "text"` profiles parse nothing and are exempt.
+- `maxAttributesPerTag` (default 250, configurable in the same places) rejects
+  strings with a tag that has more attributes than that, with the same code
+  (`details: { attributeCount, limit }`), before either engine runs: a tag's cost
+  grows with the square of its attribute count. The count is a character scan
+  that never misses an attribute the parser would find. It can overcount, because
+  it takes every `<` before a letter as a tag, inside comments, scripts and
+  attribute values too: `if (i<n && ...` in an inline script counts words until
+  the next `>`.
 - **Some markup costs more than linearly, on both engines.** Each engine call is
   one synchronous call on the main thread that cannot be interrupted, so the
   input is what has to be bounded. Milliseconds per call with `article-v1`, from `npm run bench` (Chromium 153, AMD Ryzen Z1

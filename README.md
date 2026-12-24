@@ -306,7 +306,7 @@ const sync = sanitizeToFragmentSync(untrustedHtml, { profile: "article-v1" });
 ```
 
 Same pipeline, same guarantees, same `SanitizationReport`; options are
-`{ profile, document?, maxInputLength?, maxMarkupCount?, baseUrl?, idPolicy?, resolveCid?, inertRealm?, loadDOMPurify? }` (`idPolicy: "keep-in-shadow"` keeps author ids and is safe only if you insert the fragment into a shadow root; see [docs/profiles.md](docs/profiles.md#ids-inside-a-shadow-root). `resolveCid` maps `cid:` content-ids to URLs for `email-v1`; the library never fetches them, see [docs/profiles.md](docs/profiles.md#email-v1). `inertRealm` (`"auto"` | `"iframe"` | `"document"`) picks where the engines parse, see [Known limitations](#known-limitations) and [ADR 0012](docs/adr/0012-parse-realm-iframe-for-csp.md)). The sync
+`{ profile, document?, maxInputLength?, maxMarkupCount?, maxAttributesPerTag?, baseUrl?, idPolicy?, resolveCid?, inertRealm?, loadDOMPurify? }` (`idPolicy: "keep-in-shadow"` keeps author ids and is safe only if you insert the fragment into a shadow root; see [docs/profiles.md](docs/profiles.md#ids-inside-a-shadow-root). `resolveCid` maps `cid:` content-ids to URLs for `email-v1`; the library never fetches them, see [docs/profiles.md](docs/profiles.md#email-v1). `inertRealm` (`"auto"` | `"iframe"` | `"document"`) picks where the engines parse, see [Known limitations](#known-limitations) and [ADR 0012](docs/adr/0012-parse-realm-iframe-for-csp.md)). The sync
 variant works only when the native engine exists or DOMPurify was already
 prepared; otherwise it throws `SANITIZER_NOT_READY` -- it fails closed. This is
 the entry point for template systems that need a sanitizer hook. The report
@@ -329,6 +329,7 @@ registerSafeFragment({
   },
   maxInputLength: 1_000_000, // default; applies to every source, not just src
   maxMarkupCount: 6_500, // default; most "<" characters accepted, from every source
+  maxAttributesPerTag: 250, // default; most attributes accepted on one tag, from every source
 });
 ```
 
@@ -387,7 +388,7 @@ builds.
 | `NO_SOURCE`                  | `reject`                         | No `.html`, `<template>`, `src` or `content`.                                                |
 | `INVALID_SOURCE`             | `reject`, throw                  | The source is not a string.                                                                  |
 | `INVALID_OPTION`             | `reject`, throw                  | An option outside its allowed set, or `id-policy="keep-in-shadow"` without `scope="shadow"`. |
-| `SOURCE_TOO_LARGE`           | `reject`, throw                  | The source exceeds `maxInputLength` or `maxMarkupCount`.                                     |
+| `SOURCE_TOO_LARGE`           | `reject`, throw                  | The source exceeds `maxInputLength`, `maxMarkupCount` or `maxAttributesPerTag`.              |
 | `UNKNOWN_PROFILE`            | `reject`, throw                  | The profile is missing or not registered.                                                    |
 | `PROFILE_MISMATCH`           | throw (`registerProfile`)        | A `-vN` name suffix disagrees with `version`.                                                |
 | `INVALID_PROFILE`            | throw                            | A profile definition or `registerProfile`/`deriveProfile` arguments are invalid.             |
@@ -428,7 +429,7 @@ Known gaps (each has an issue):
 - **SVG and MathML are opt-in and partial** ([ADR 0010](docs/adr/0010-svg-and-mathml-opt-in.md), [safe-fragment#3](https://github.com/johnhenry/safe-fragment/issues/3)): no animation, `image`, `foreignObject`, filters or `style`; and **`<use>` is removed by the native engine** (Chromium) while DOMPurify keeps a same-fragment one, so it works only on Safari/fallback.
 - **On Chromium the engines parse in documents of a detached same-origin `about:blank` iframe** (`inertRealm: "auto"`, [ADR 0012](docs/adr/0012-parse-realm-iframe-for-csp.md), [ADR 0013](docs/adr/0013-detached-parse-realm.md), [safe-fragment#13](https://github.com/johnhenry/safe-fragment/issues/13)), because Chromium's HTML parser reports CSP violations (`style-src-attr` for `style=`, `style-src-elem`/`base-uri` on the DOMPurify engine) while parsing hostile input in every document that has a policy, although the output is clean. An attached `about:blank` iframe inherits the page's CSP and reports too (to its own document, and to your `report-uri`); a detached one has no policy left to check. The iframe is inserted into `<html>` and removed in the same task, once per document (twice if DOMPurify is created later), so a `MutationObserver` sees it come and go; nothing stays in the page. Set `inertRealm: "document"` to never add it (and accept the reports). Where the iframe cannot be made or reached, the page's own inert document is used and those reports come back: a page that blocks it, and **any sandboxed document without `allow-same-origin`** (its `about:blank` child is cross-origin, so there is no other document to parse in). There, and with `inertRealm: "document"`, the Chromium 156 line (measured: 156.0.8078) also reports `script-src-attr` for every `on*` attribute in the input, once per parse (twice per render on the native engine), although no handler is ever compiled or run; Chromium 153, Chrome 159 and 162, and Firefox 155 report nothing for `on*` in any realm ([safe-fragment#18](https://github.com/johnhenry/safe-fragment/issues/18)). Firefox and Safari are unaffected and unchanged (with `inertRealm: "iframe"` forced there, the iframe stays attached: WebKit's Trusted Types policies stop working in a detached window).
 - **The native Sanitizer API spec is still moving**; only Chromium (and, per CI, Firefox) ship `setHTML`, and Safari takes the DOMPurify path ([safe-fragment#4](https://github.com/johnhenry/safe-fragment/issues/4)).
-- **Sanitizing a lot of markup blocks the page, and some markup costs more than linearly**, on both engines. `maxMarkupCount` (default 6,500 `<` characters) limits it before an engine runs, so a document with more markup than that is rejected with `SOURCE_TOO_LARGE` until you raise the limit. It is a limit on the amount of markup, not a guarantee of time: at the default, the slowest markup in `npm run bench` (elements nested without end tags) took about 0.25 s in Chromium and the rest under 30 ms, and Safari is slower ([docs/security-model.md](docs/security-model.md#cost-and-denial-of-service), [safe-fragment#5](https://github.com/johnhenry/safe-fragment/issues/5)).
+- **Sanitizing a lot of markup blocks the page, and some markup costs more than linearly**, on both engines. `maxMarkupCount` (default 6,500 `<` characters) limits it before an engine runs, so a document with more markup than that is rejected with `SOURCE_TOO_LARGE` until you raise the limit. `maxAttributesPerTag` (default 250) does the same for the attributes of one tag; it can count too many in inline scripts, never too few. They limit the amount of markup and do not guarantee a time: at the defaults, the slowest markup in `npm run bench` (elements nested without end tags) took about 0.25 s in Chromium and the rest under 30 ms, and Safari is slower ([docs/security-model.md](docs/security-model.md#cost-and-denial-of-service), [safe-fragment#5](https://github.com/johnhenry/safe-fragment/issues/5)).
 - **`article-v1`/`ui-v1` keep relative `img src`**, a same-origin GET on render; opt in to `blockRelativeAutoLoadUrls` ([safe-fragment#6](https://github.com/johnhenry/safe-fragment/issues/6)).
 - **`<style>` is not supported** in any profile (dropped with its content): sanitizing CSS is a separate, larger security surface ([ADR 0006](docs/adr/0006-style-element-is-a-non-goal.md), [safe-fragment#11](https://github.com/johnhenry/safe-fragment/issues/11)). Keep component stylesheets outside the sanitized template; see [docs/profiles.md](docs/profiles.md#styles).
 - `part` (component templates) is a styling hook the host stylesheet can target, the same class of exposure as `class` was ([ADR 0005](docs/adr/0005-component-templates-and-id-policy.md)).
@@ -503,9 +504,9 @@ review ([safe-fragment#1](https://github.com/johnhenry/safe-fragment/issues/1)).
   a detached `about:blank` iframe realm,
   [ADR 0012](docs/adr/0012-parse-realm-iframe-for-csp.md),
   [ADR 0013](docs/adr/0013-detached-parse-realm.md)).
-- **Bounded input:** `maxInputLength` (default 1,000,000 characters) and
-  `maxMarkupCount` (default 6,500 `<` characters) reject oversized sources
-  with `SOURCE_TOO_LARGE` before parsing.
+- **Bounded input:** `maxInputLength` (default 1,000,000 characters),
+  `maxMarkupCount` (default 6,500 `<` characters) and `maxAttributesPerTag`
+  (default 250) reject oversized sources with `SOURCE_TOO_LARGE` before parsing.
 
 **What is still yours:**
 
@@ -528,7 +529,7 @@ review ([safe-fragment#1](https://github.com/johnhenry/safe-fragment/issues/1)).
   ([ADR 0011](docs/adr/0011-class-allowlist.md)).
 - **Cost under the limits**
   ([safe-fragment#5](https://github.com/johnhenry/safe-fragment/issues/5)): lower
-  `maxMarkupCount` and `maxInputLength` to what your content needs if you
+  `maxMarkupCount`, `maxAttributesPerTag` and `maxInputLength` to what your content needs if you
   render untrusted content, above all for Safari.
 - **Content-level risks this library cannot see:** a syntactically valid
   phishing link is not a code-execution bug. See

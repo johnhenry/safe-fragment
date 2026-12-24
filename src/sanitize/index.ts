@@ -9,12 +9,16 @@ import { enforceProfile } from "./enforce.js";
 import { rebuildWithLength } from "./rebuild.js";
 import type { CidResolver } from "../policy/cid.js";
 import { getInertRealm, type InertRealmMode } from "../platform/realm.js";
+import { maxAttributesInOneTag } from "./attribute-count.js";
 
 /** Default cap on the markup string handed to a sanitizer (UTF-16 code units); see `SanitizeOptions.maxInputLength`. */
 export const DEFAULT_MAX_INPUT_LENGTH = 1_000_000;
 
 /** Default cap on the number of `<` characters in the markup handed to an engine; see `SanitizeOptions.maxMarkupCount`. Set from `npm run bench` (safe-fragment#5). */
 export const DEFAULT_MAX_MARKUP_COUNT = 6_500;
+
+/** Default cap on the number of attributes of one tag; see `SanitizeOptions.maxAttributesPerTag`. */
+export const DEFAULT_MAX_ATTRIBUTES_PER_TAG = 250;
 
 function assertInputWithinLimit(html: string, options: SanitizeOptions): void {
   const limit = options.maxInputLength ?? DEFAULT_MAX_INPUT_LENGTH;
@@ -41,6 +45,20 @@ function assertMarkupWithinLimit(html: string, options: SanitizeOptions): void {
     throw new SafeFragmentError("SOURCE_TOO_LARGE", `The markup source has ${markupCount} "<" characters; the limit is ${limit} (maxMarkupCount).`, {
       details: { markupCount, limit },
     });
+  }
+}
+
+/**
+ * Parsing a tag, and removing or copying its attributes, compares attributes with each other in both engines, so a tag's
+ * cost grows with the square of its attribute count, and `maxMarkupCount` sees that tag as one `<`.
+ */
+function assertAttributesWithinLimit(html: string, options: SanitizeOptions): void {
+  const limit = options.maxAttributesPerTag ?? DEFAULT_MAX_ATTRIBUTES_PER_TAG;
+  if (limit === Infinity) return;
+  const attributeCount = maxAttributesInOneTag(html);
+  if (attributeCount > limit) {
+    const message = `The markup source has a tag with ${attributeCount} attributes; the limit is ${limit} (maxAttributesPerTag).`;
+    throw new SafeFragmentError("SOURCE_TOO_LARGE", message, { details: { attributeCount, limit } });
   }
 }
 
@@ -76,6 +94,14 @@ export interface SanitizeOptions {
    * parse nothing. `Infinity` turns it off.
    */
   maxMarkupCount?: number;
+  /**
+   * Most attributes accepted on one tag (default 250), counted before either
+   * engine runs; more throws `SOURCE_TOO_LARGE`. The count never misses an
+   * attribute the parser would find, but takes every `<` before a letter as a
+   * tag, in comments, scripts and attribute values too (`attribute-count.ts`).
+   * Not applied to `mode: "text"` profiles. `Infinity` turns it off.
+   */
+  maxAttributesPerTag?: number;
   /** Force a specific engine, bypassing feature detection. Test-only; not exposed on the public custom-element API. */
   forceEngine?: "native" | "dompurify";
   /** True if the input was truncated upstream (e.g. by the `src` fetch size cap) before reaching the sanitizer. */
@@ -121,6 +147,7 @@ export async function sanitize(doc: Document, html: string, profile: ProfileDefi
   assertIdPolicy(options);
   if (profile.mode === "text") return textResult(doc, html, profile, options, start);
   assertMarkupWithinLimit(html, options);
+  assertAttributesWithinLimit(html, options);
 
   const baseline = buildBaselineConfig(profile);
   const useNative = options.forceEngine === "native" || (options.forceEngine === undefined && hasNativeSanitizer(doc));
@@ -148,6 +175,7 @@ export function sanitizeSync(doc: Document, html: string, profile: ProfileDefini
   assertIdPolicy(options);
   if (profile.mode === "text") return textResult(doc, html, profile, options, start);
   assertMarkupWithinLimit(html, options);
+  assertAttributesWithinLimit(html, options);
 
   const baseline = buildBaselineConfig(profile);
   const useNative = options.forceEngine === "native" || (options.forceEngine === undefined && hasNativeSanitizer(doc));

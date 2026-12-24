@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { sanitize, sanitizeSync, DEFAULT_MAX_INPUT_LENGTH, DEFAULT_MAX_MARKUP_COUNT } from "../../src/sanitize/index.js";
+import { sanitize, sanitizeSync, DEFAULT_MAX_INPUT_LENGTH, DEFAULT_MAX_MARKUP_COUNT, DEFAULT_MAX_ATTRIBUTES_PER_TAG } from "../../src/sanitize/index.js";
 import { sanitizeToFragment, sanitizeToFragmentSync, preloadSanitizer } from "../../src/index.js";
 import { registerSafeFragment } from "../../src/render/register.js";
 import { hasNativeSanitizer } from "../../src/sanitize/capabilities.js";
@@ -119,6 +119,60 @@ describe("maxMarkupCount", () => {
     const result = await el.render();
     expect(result.status).toBe("rejected");
     expect(result.error).toMatchObject({ code: "SOURCE_TOO_LARGE", details: { markupCount: 5, limit: 4 } });
+    expect(el.getRenderedRoot()!.textContent).toBe("");
+  });
+});
+
+// As above: the assertions are on the rejection, never on elapsed time.
+describe("maxAttributesPerTag", () => {
+  const profile = getProfile("article-v1")!;
+  const engines = hasNativeSanitizer(document) ? (["native", "dompurify"] as const) : (["dompurify"] as const);
+  const attributes = (count: number) => Array.from({ length: count }, (_, i) => ` a${i}="x"`).join("");
+
+  it("defaults to 250", () => {
+    expect(DEFAULT_MAX_ATTRIBUTES_PER_TAG).toBe(250);
+  });
+
+  for (const forceEngine of engines) {
+    it(`${forceEngine}: accepts the default number of attributes and rejects one more with SOURCE_TOO_LARGE, async and sync`, async () => {
+      const over = {
+        code: "SOURCE_TOO_LARGE",
+        details: { attributeCount: DEFAULT_MAX_ATTRIBUTES_PER_TAG + 1, limit: DEFAULT_MAX_ATTRIBUTES_PER_TAG },
+      };
+      const atLimit = `<p${attributes(DEFAULT_MAX_ATTRIBUTES_PER_TAG)}>x</p>`;
+      const tooMany = `<p>x</p><p${attributes(DEFAULT_MAX_ATTRIBUTES_PER_TAG + 1)}>x</p>`;
+      expect((await sanitize(document, atLimit.repeat(3), profile, { forceEngine })).fragment.textContent).toBe("xxx");
+      await expect(sanitize(document, tooMany, profile, { forceEngine })).rejects.toMatchObject(over);
+      expect(() => sanitizeSync(document, tooMany, profile, { forceEngine })).toThrow(expect.objectContaining(over));
+    });
+  }
+
+  it("is configurable per call, Infinity turns it off, and plain-text-v1 is exempt", async () => {
+    await preloadSanitizer();
+    const html = `<p${attributes(300)}>x</p>`;
+    for (const maxAttributesPerTag of [300, Infinity]) {
+      await expect(sanitizeToFragment(html, { profile: "article-v1", maxAttributesPerTag })).resolves.toBeTruthy();
+      expect(sanitizeToFragmentSync(html, { profile: "article-v1", maxAttributesPerTag }).fragment.textContent).toBe("x");
+    }
+    const details = { attributeCount: 300, limit: 299 };
+    await expect(sanitizeToFragment(html, { profile: "article-v1", maxAttributesPerTag: 299 })).rejects.toMatchObject({ details });
+    expect(() => sanitizeToFragmentSync(html, { profile: "article-v1", maxAttributesPerTag: 299 })).toThrow(expect.objectContaining({ details }));
+    expect((await sanitizeToFragment(html, { profile: "plain-text-v1" })).fragment.textContent).toBe(html);
+  });
+
+  it("<safe-fragment> uses registerSafeFragment({ maxAttributesPerTag })", async () => {
+    registerSafeFragment({ tagName: "sf-attribute-limit", maxAttributesPerTag: 2 });
+    const el = document.createElement("sf-attribute-limit") as SafeFragmentElement;
+    el.setAttribute("profile", "article-v1");
+    el.setAttribute("render-mode", "manual");
+    document.body.appendChild(el);
+    live.push(el);
+    el.html = '<p title="a" lang="en">a</p>';
+    expect((await el.render()).status).toBe("rendered");
+    el.html = '<p title="a" lang="en" dir="ltr">a</p>';
+    const result = await el.render();
+    expect(result.status).toBe("rejected");
+    expect(result.error).toMatchObject({ code: "SOURCE_TOO_LARGE", details: { attributeCount: 3, limit: 2 } });
     expect(el.getRenderedRoot()!.textContent).toBe("");
   });
 });
