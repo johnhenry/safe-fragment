@@ -54,7 +54,7 @@ of it.
 4. **Fetch** (`src` only; see "The `src` fetch" below).
 5. **Size check.** The string must be at most `maxInputLength` UTF-16 code
    units (default 1,000,000) and, for `mode: "html"` profiles, hold at most
-   `maxMarkupCount` `<` characters (default 10,000), else `SOURCE_TOO_LARGE`.
+   `maxMarkupCount` `<` characters (default 6,500), else `SOURCE_TOO_LARGE`.
    See "Cost and denial of service".
 6. **Sanitization** (`src/sanitize/index.ts`):
    - `mode: "text"` profiles (`plain-text-v1`) skip this whole pipeline:
@@ -227,7 +227,7 @@ component with its own policy name (`safe-fragment-sandbox`); see the README.
   `registerSafeFragment`/`sanitizeToFragment` call) rejects larger strings
   with `SOURCE_TOO_LARGE` before any parsing. The `src` fetch has its own,
   smaller byte cap (default 250,000).
-- `maxMarkupCount` (default 10,000, configurable in the same places) rejects
+- `maxMarkupCount` (default 6,500, configurable in the same places) rejects
   strings with more `<` characters than that, with the same code
   (`details: { markupCount, limit }`), before either engine runs. Every element
   and comment needs a `<`, so this caps the number of nodes the markup spells
@@ -240,13 +240,14 @@ component with its own policy name (`safe-fragment-sandbox`); see the README.
 
   | `<` characters | nested elements, no end tags: `setHTML` | the same: DOMPurify | other markup in the benchmark, either engine |
   | -------------- | --------------------------------------- | ------------------- | -------------------------------------------- |
-  | 5,000          | 167                                     | 86                  | 19 or less                                   |
-  | 10,000         | 499                                     | 224                 | 46 or less                                   |
+  | 5,000          | 149                                     | 82                  | 18 or less                                   |
+  | 6,500          | 238                                     | 121                 | 27 or less                                   |
+  | 10,000         | 478                                     | 219                 | 41 or less                                   |
 
-  The default aims at about 250 ms on desktop Chromium. Nested elements on
-  `setHTML` take about twice that at the default, and reach 250 ms at about
-  6,500. Firefox 155 on the same machine took 224 ms (`setHTML`) and 233 ms
-  (DOMPurify) for them at 10,000.
+  The default is 6,500 because the slowest markup in the benchmark, nested
+  elements on `setHTML`, takes about 250 ms there on desktop Chromium. Firefox
+  155 on the same machine took 146 ms (`setHTML`) and 130 ms (DOMPurify) for
+  them at 6,500.
 
 - **WebKit is slower.** Safari has no `setHTML` and always takes the DOMPurify
   path. On one busy Apple M2, WebKit 26.6 took 1.5 times (nested elements) to 13

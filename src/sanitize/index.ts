@@ -14,7 +14,7 @@ import { getInertRealm, type InertRealmMode } from "../platform/realm.js";
 export const DEFAULT_MAX_INPUT_LENGTH = 1_000_000;
 
 /** Default cap on the number of `<` characters in the markup handed to an engine; see `SanitizeOptions.maxMarkupCount`. Set from `npm run bench` (safe-fragment#5). */
-export const DEFAULT_MAX_MARKUP_COUNT = 10_000;
+export const DEFAULT_MAX_MARKUP_COUNT = 6_500;
 
 function assertInputWithinLimit(html: string, options: SanitizeOptions): void {
   const limit = options.maxInputLength ?? DEFAULT_MAX_INPUT_LENGTH;
@@ -68,11 +68,11 @@ export interface SanitizeOptions {
    */
   maxInputLength?: number;
   /**
-   * Most `<` characters accepted in the input (default 10,000), counted before
+   * Most `<` characters accepted in the input (default 6,500), counted before
    * either engine runs; more throws `SOURCE_TOO_LARGE`. An element with an end
-   * tag has two. Both engines get slower than linearly on some markup, so this,
-   * not the length, is what bounds their time (docs/security-model.md, "Cost
-   * and denial of service"). Not applied to `mode: "text"` profiles, which
+   * tag has two. Both engines get slower than linearly on some markup, so the
+   * length alone is not enough to limit their time (docs/security-model.md,
+   * "Cost and denial of service"). Not applied to `mode: "text"` profiles, which
    * parse nothing. `Infinity` turns it off.
    */
   maxMarkupCount?: number;

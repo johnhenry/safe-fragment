@@ -15,9 +15,9 @@ export interface SanitizeToFragmentOptions {
   /** Largest accepted input in UTF-16 code units (default 1,000,000); longer input throws `SOURCE_TOO_LARGE`. */
   maxInputLength?: number;
   /**
-   * Most `<` characters accepted in the input (default 10,000); more throws `SOURCE_TOO_LARGE`. An element with an
-   * end tag has two. This bounds the sanitizer's time; set it lower for untrusted input in Safari, where sanitizing
-   * is slower. Not applied to `plain-text-v1`. `Infinity` turns it off.
+   * Most `<` characters accepted in the input (default 6,500); more throws `SOURCE_TOO_LARGE`. An element with an
+   * end tag has two. It limits how long the sanitizer runs, without guaranteeing a time; set it lower for untrusted
+   * input in Safari, where sanitizing is slower. Not applied to `plain-text-v1`. `Infinity` turns it off.
    */
   maxMarkupCount?: number;
   /** Base URL that protocol-relative URLs inherit their scheme from. Defaults to `document.baseURI`. */
