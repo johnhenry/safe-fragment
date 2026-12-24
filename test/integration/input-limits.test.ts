@@ -176,3 +176,53 @@ describe("maxAttributesPerTag", () => {
     expect(el.getRenderedRoot()!.textContent).toBe("");
   });
 });
+
+// As above. These inputs have few tags and few characters; `test/unit/parse-count.test.ts` has the counting itself.
+describe("markup that the parser multiplies", () => {
+  const profile = getProfile("article-v1")!;
+  const engines = hasNativeSanitizer(document) ? (["native", "dompurify"] as const) : (["dompurify"] as const);
+  const tags = (count: number, tag: (i: number) => string) => Array.from({ length: count }, (_, i) => tag(i)).join("");
+  const attributes = (count: number, prefix: string) => tags(count, (i) => ` ${prefix}${i}`);
+  const tooMany: Array<[string, string]> = [
+    ["reopened in paragraphs", `<p>${tags(200, (i) => `<b a${i}>`)}${"<p>x".repeat(200)}`],
+    ["reopened next to table rows", `<table>${tags(200, (i) => `<font size=${i}>`)}${"x<tr>".repeat(200)}`],
+    ["reopened with many attributes", `<p><b${attributes(200, "a")}>${"<p>x".repeat(1_500)}`],
+    ["reopened with a long value", `<p><a href="https://example.com/${"x".repeat(20_000)}">${"<p>x".repeat(1_000)}`],
+    ["many open formatting elements", tags(1_000, (i) => `<b${attributes(60, "a")} id=${i}>`)],
+  ];
+
+  for (const forceEngine of engines) {
+    for (const [name, html] of tooMany) {
+      it(`${forceEngine}: rejects ${name} with SOURCE_TOO_LARGE, async and sync`, async () => {
+        await preloadSanitizer();
+        expect(html.split("<").length).toBeLessThan(DEFAULT_MAX_MARKUP_COUNT / 4);
+        const error = { code: "SOURCE_TOO_LARGE", details: { elementCount: expect.any(Number) as number, limit: DEFAULT_MAX_MARKUP_COUNT } };
+        await expect(sanitize(document, html, profile, { forceEngine })).rejects.toMatchObject(error);
+        expect(() => sanitizeSync(document, html, profile, { forceEngine })).toThrow(expect.objectContaining(error));
+      });
+    }
+
+    it(`${forceEngine}: rejects attributes spread over repeated root tags`, async () => {
+      const html = tags(10, (i) => `<html${attributes(30, `a${i}-`)}>`);
+      await expect(sanitize(document, html, profile, { forceEngine })).rejects.toMatchObject({ details: { attributeCount: 300 } });
+    });
+
+    it(`${forceEngine}: accepts pages with unclosed formatting tags, inline scripts and SVG`, async () => {
+      const page = [
+        `<html lang="en"><head><title>x</title><style>a > b {}</style><script>${"for (let i=0;i<n && a [ i ] ;i++) { b ; c ; d } ".repeat(200)}</script></head><body class="x">`,
+        `<font face="Arial" size="2"><b>`,
+        "<p>para <i>one<p>two <a href='/x'>three<br>".repeat(300),
+        `<table>${"<tr><td><font color=red><b>cell<td>cell".repeat(200)}</table>`,
+        '<svg viewBox="0 0 1 1"><title>x</title><path d="M0 0"/></svg>'.repeat(50),
+        "<strong><div><p>card</p></div></strong>".repeat(100),
+      ].join("\n");
+      expect((await sanitize(document, page, profile, { forceEngine })).fragment.textContent).toContain("card");
+    });
+  }
+
+  it("follows maxMarkupCount, and Infinity turns it off", async () => {
+    const html = `<p><b><i>${"<p>x".repeat(10)}`; // 11 paragraphs, and both formatting elements in each
+    await expect(sanitizeToFragment(html, { profile: "article-v1", maxMarkupCount: 32 })).rejects.toMatchObject({ details: { limit: 32 } });
+    for (const maxMarkupCount of [40, Infinity]) await expect(sanitizeToFragment(html, { profile: "article-v1", maxMarkupCount })).resolves.toBeTruthy();
+  });
+});

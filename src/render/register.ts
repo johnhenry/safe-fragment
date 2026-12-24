@@ -20,9 +20,9 @@ export interface RegisterSafeFragmentOptions {
   loadDOMPurify?: DOMPurifyLoader;
   /** Longest markup string accepted per render, in UTF-16 code units (default 1,000,000); longer sources reject with `SOURCE_TOO_LARGE`. */
   maxInputLength?: number;
-  /** Most `<` characters accepted per render (default 6,500), to limit how long the sanitizer runs; more reject with `SOURCE_TOO_LARGE`. See `SanitizeToFragmentOptions.maxMarkupCount`. */
+  /** Most `<` characters, and most elements the parser makes of them, accepted per render (default 6,500), to limit how long the sanitizer runs; more reject with `SOURCE_TOO_LARGE`. See `SanitizeToFragmentOptions.maxMarkupCount`. */
   maxMarkupCount?: number;
-  /** Most attributes accepted on one tag (default 250); more reject with `SOURCE_TOO_LARGE`. See `SanitizeToFragmentOptions.maxAttributesPerTag`. */
+  /** Most attributes accepted on one element (default 250); more reject with `SOURCE_TOO_LARGE`. See `SanitizeToFragmentOptions.maxAttributesPerTag`. */
   maxAttributesPerTag?: number;
   /** Resolves `cid:` URLs for profiles that allow them (email-v1). The library never fetches them; see `CidResolver`. */
   resolveCid?: CidResolver;

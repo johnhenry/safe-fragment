@@ -21,7 +21,7 @@ export interface SanitizeToFragmentOptions {
    */
   maxMarkupCount?: number;
   /**
-   * Most attributes accepted on one tag (default 250); more throws `SOURCE_TOO_LARGE`. A tag's cost grows with the
+   * Most attributes accepted on one element (default 250); more throws `SOURCE_TOO_LARGE`. A tag's cost grows with the
    * square of this number. Not applied to `plain-text-v1`. `Infinity` turns it off.
    */
   maxAttributesPerTag?: number;
