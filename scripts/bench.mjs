@@ -1,5 +1,5 @@
 // `npm run bench`: how long one sanitizeToFragment() call takes in a real browser, per engine, kind of markup
-// and amount of markup (safe-fragment#5). `maxMarkupCount`'s default was set from these numbers.
+// and amount of markup (safe-fragment#5). `maxMarkupCount`'s default (6,500) was set from these numbers.
 // Not part of `npm test` or CI: wall-clock times are for reading, not for asserting.
 //
 //   npm run bench                                      # Chromium, Firefox and WebKit, 2,500 to 20,000 "<"
@@ -19,7 +19,7 @@ const flag = (name) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name
 const list = (text) => text.split(",").map((part) => part.trim());
 
 const browsers = list(flag("browsers") ?? process.env.SF_BROWSERS ?? "chromium,firefox,webkit");
-const counts = list(flag("counts") ?? "2500,5000,10000,20000").map(Number);
+const counts = list(flag("counts") ?? "2500,5000,6500,10000,20000").map(Number);
 const runs = Number(flag("runs") ?? 3);
 const profile = flag("profile") ?? "article-v1";
 

@@ -55,8 +55,8 @@ describe("maxMarkupCount", () => {
   const profile = getProfile("article-v1")!;
   const engines = hasNativeSanitizer(document) ? (["native", "dompurify"] as const) : (["dompurify"] as const);
 
-  it("defaults to 10,000", () => {
-    expect(DEFAULT_MAX_MARKUP_COUNT).toBe(10_000);
+  it("defaults to 6,500", () => {
+    expect(DEFAULT_MAX_MARKUP_COUNT).toBe(6_500);
   });
 
   for (const forceEngine of engines) {
