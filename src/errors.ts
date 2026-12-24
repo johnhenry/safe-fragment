@@ -11,7 +11,7 @@ export type SafeFragmentErrorCode =
   | "NO_SOURCE"
   /** A source value that is not a string (e.g. `el.html = {}`); never rendered as `[object Object]`. */
   | "INVALID_SOURCE"
-  /** The source exceeds `maxInputLength` (bounds the sanitizer's worst-case cost). */
+  /** The source exceeds `maxInputLength` (its length) or `maxMarkupCount` (its number of `<`); together they bound the sanitizer's cost. */
   | "SOURCE_TOO_LARGE"
   // Profiles
   | "UNKNOWN_PROFILE"

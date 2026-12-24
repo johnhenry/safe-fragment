@@ -53,8 +53,9 @@ of it.
    reject without firing it.
 4. **Fetch** (`src` only; see "The `src` fetch" below).
 5. **Size check.** The string must be at most `maxInputLength` UTF-16 code
-   units (default 1,000,000), else `SOURCE_TOO_LARGE`. See "Cost and denial of
-   service".
+   units (default 1,000,000) and, for `mode: "html"` profiles, hold at most
+   `maxMarkupCount` `<` characters (default 10,000), else `SOURCE_TOO_LARGE`.
+   See "Cost and denial of service".
 6. **Sanitization** (`src/sanitize/index.ts`):
    - `mode: "text"` profiles (`plain-text-v1`) skip this whole pipeline:
      the string becomes a single `Text` node via `document.createTextNode`,
@@ -224,15 +225,38 @@ component with its own policy name (`safe-fragment-sandbox`); see the README.
 
 - `maxInputLength` (default 1,000,000 UTF-16 code units, configurable per
   `registerSafeFragment`/`sanitizeToFragment` call) rejects larger strings
-  with `SOURCE_TOO_LARGE` before any parsing. This bounds, but does not
-  eliminate, the cost below. The `src` fetch has its own, smaller byte cap
-  (default 250,000).
-- **The DOMPurify fallback is quadratic in the number of removed nodes**: it
-  detaches nodes one at a time, and a payload of 100,000 removable elements
-  was measured at 12-47 seconds on the main thread. Native `setHTML` does not
-  have this profile. Safari (no `setHTML`) always takes the DOMPurify path.
-  If you render attacker-sized content there, set a lower `maxInputLength`;
-  safe-fragment#5 tracks a real fix.
+  with `SOURCE_TOO_LARGE` before any parsing. The `src` fetch has its own,
+  smaller byte cap (default 250,000).
+- `maxMarkupCount` (default 10,000, configurable in the same places) rejects
+  strings with more `<` characters than that, with the same code
+  (`details: { markupCount, limit }`), before either engine runs. Every element
+  and comment needs a `<`, so this caps the number of nodes the markup spells
+  out without parsing it. It overcounts: an end tag has one too, and so does
+  text such as `a < b`. `mode: "text"` profiles parse nothing and are exempt.
+- **Some markup costs more than linearly, on both engines.** Each engine call is
+  one synchronous call on the main thread that cannot be interrupted, so the
+  input is what has to be bounded. Milliseconds per call with `article-v1`, from `npm run bench` (Chromium 153, AMD Ryzen Z1
+  Extreme):
+
+  | `<` characters | nested elements, no end tags: `setHTML` | the same: DOMPurify | other markup in the benchmark, either engine |
+  | -------------- | --------------------------------------- | ------------------- | -------------------------------------------- |
+  | 5,000          | 167                                     | 86                  | 19 or less                                   |
+  | 10,000         | 499                                     | 224                 | 46 or less                                   |
+
+  The default aims at about 250 ms on desktop Chromium. Nested elements on
+  `setHTML` take about twice that at the default, and reach 250 ms at about
+  6,500. Firefox 155 on the same machine took 224 ms (`setHTML`) and 233 ms
+  (DOMPurify) for them at 10,000.
+
+- **WebKit is slower.** Safari has no `setHTML` and always takes the DOMPurify
+  path. On one busy Apple M2, WebKit 26.6 took 1.5 times (nested elements) to 13
+  times (comments) as long as Chromium's DOMPurify path at 10,000 `<`: 874 ms
+  for the slowest row, and 295 ms at 5,000. If you render untrusted content
+  there, set `maxMarkupCount` to 5,000 or lower.
+- **The limits are not a time guarantee.** They bound the length and the amount
+  of markup; the time also depends on the markup, the browser and the machine.
+  Set both to what your content needs rather than leaving the defaults, and
+  measure with `npm run bench`.
 - `SanitizationReport.outputLength` is an approximation accumulated during the
   rebuild walk (no extra serialization pass).
 

@@ -38,7 +38,7 @@ trip) and parses it again. In `email-v1` they also choose the `cid:` content-id 
   code for both; a difference is a bug or a documented divergence, see [5](#5-known-divergences)).
 - A parser or serializer differential between what `enforceProfile` saw and what the browser makes of the rebuilt output.
 - UI redress by class names matching host selectors (`allowedClasses`), and by SVG/MathML if opted in.
-- Denial of service beyond the documented cost model (`maxInputLength`; DOMPurify's quadratic removal, issue #5).
+- Denial of service beyond the documented cost model (`maxInputLength`, `maxMarkupCount`; issue #5).
 - Under `require-trusted-types-for 'script'`: any call of a gated sink with a string, and any CSP report the library
   itself causes.
 
@@ -233,7 +233,7 @@ Corpora: `test/fixtures/xss-corpus.ts` (about 40 entries, including the F-series
 | ---------------------------------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [1](https://github.com/johnhenry/safe-fragment/issues/1)   | Independent security review (this)                                        | Open; the gate for the first release                                                                                                                                  |
 | [4](https://github.com/johnhenry/safe-fragment/issues/4)   | Track the Sanitizer API spec and per-browser native behavior              | Open; Chromium's `use` removal (D4) and `setHTML` behavior are examples                                                                                               |
-| [5](https://github.com/johnhenry/safe-fragment/issues/5)   | DOMPurify quadratic removal cost                                          | Open; bounded by `maxInputLength`, not eliminated                                                                                                                     |
+| [5](https://github.com/johnhenry/safe-fragment/issues/5)   | DOMPurify quadratic removal cost                                          | Open; bounded by `maxMarkupCount` and `maxInputLength`                                                                                                                |
 | [6](https://github.com/johnhenry/safe-fragment/issues/6)   | `article-v1`/`ui-v1` allow relative `img src` (same-origin GET on render) | Closed as documented (2026-12-23); `blockRelativeAutoLoadUrls` opt-in; `email-v1` blocks by default                                                                   |
 | [11](https://github.com/johnhenry/safe-fragment/issues/11) | `<style>` unsupported (ADR 0006)                                          | Closed as not planned (2026-12-23); revisit only with an outside review (ADR 0006)                                                                                    |
 | [13](https://github.com/johnhenry/safe-fragment/issues/13) | CSP reports while parsing input with `style=`, `<style>`, `<base>`        | Open: not fixable by choosing a parse context (measured in 12 contexts); pinned and documented; see [known-divergences.md](known-divergences.md#chromium-csp-reports) |

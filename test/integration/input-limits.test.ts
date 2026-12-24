@@ -1,7 +1,8 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { sanitize, DEFAULT_MAX_INPUT_LENGTH } from "../../src/sanitize/index.js";
-import { sanitizeToFragment } from "../../src/index.js";
+import { sanitize, sanitizeSync, DEFAULT_MAX_INPUT_LENGTH, DEFAULT_MAX_MARKUP_COUNT } from "../../src/sanitize/index.js";
+import { sanitizeToFragment, sanitizeToFragmentSync, preloadSanitizer } from "../../src/index.js";
 import { registerSafeFragment } from "../../src/render/register.js";
+import { hasNativeSanitizer } from "../../src/sanitize/capabilities.js";
 import { getProfile } from "../../src/policy/registry.js";
 import type { SafeFragmentElement } from "../../src/render/element-types.js";
 
@@ -46,5 +47,78 @@ describe("maxInputLength", () => {
     const { report } = await sanitizeToFragment('<p id="a">hello <b>world</b></p>', { profile: "article-v1" });
     expect(report.outputLength).toBeGreaterThan(10);
     expect(report.outputLength).toBeLessThan(80);
+  });
+});
+
+// The assertions are on the rejection, never on elapsed time: `npm run bench` has the timings (safe-fragment#5).
+describe("maxMarkupCount", () => {
+  const profile = getProfile("article-v1")!;
+  const engines = hasNativeSanitizer(document) ? (["native", "dompurify"] as const) : (["dompurify"] as const);
+
+  it("defaults to 10,000", () => {
+    expect(DEFAULT_MAX_MARKUP_COUNT).toBe(10_000);
+  });
+
+  for (const forceEngine of engines) {
+    it(`${forceEngine}: accepts the default number of "<" and rejects one more with SOURCE_TOO_LARGE, async and sync`, async () => {
+      const atLimit = "<br>".repeat(DEFAULT_MAX_MARKUP_COUNT);
+      const over = {
+        code: "SOURCE_TOO_LARGE",
+        details: { markupCount: DEFAULT_MAX_MARKUP_COUNT + 1, limit: DEFAULT_MAX_MARKUP_COUNT },
+      };
+      const { fragment } = await sanitize(document, atLimit, profile, { forceEngine });
+      expect(fragment.childNodes.length).toBe(DEFAULT_MAX_MARKUP_COUNT);
+      await expect(sanitize(document, atLimit + "<br>", profile, { forceEngine })).rejects.toMatchObject(over);
+      // The async call above left this engine ready.
+      expect(sanitizeSync(document, "<br>", profile, { forceEngine }).fragment.childNodes.length).toBe(1);
+      expect(() => sanitizeSync(document, atLimit + "<br>", profile, { forceEngine })).toThrow(expect.objectContaining(over));
+    });
+  }
+
+  it("rejects before an engine is loaded or runs", async () => {
+    let loaded = false;
+    const loadDOMPurify = async () => {
+      loaded = true;
+      throw new Error("must not be called");
+    };
+    await expect(sanitize(document, "<b><i>", profile, { forceEngine: "dompurify", loadDOMPurify, maxMarkupCount: 1 })).rejects.toMatchObject({
+      code: "SOURCE_TOO_LARGE",
+    });
+    expect(loaded).toBe(false);
+  });
+
+  it("counts every kind of markup, removed or kept, and is configurable per call", async () => {
+    const three = ["<p>x</p><br>", "<!--a--><!--b--><!--c-->", "<blink>".repeat(3), "a < b < c < d", "<object></object><embed>"];
+    await preloadSanitizer();
+    for (const html of three) {
+      const details = { markupCount: 3, limit: 2 };
+      await expect(sanitizeToFragment(html, { profile: "article-v1", maxMarkupCount: 2 })).rejects.toMatchObject({ code: "SOURCE_TOO_LARGE", details });
+      expect(() => sanitizeToFragmentSync(html, { profile: "article-v1", maxMarkupCount: 2 })).toThrow(expect.objectContaining({ details }));
+      await expect(sanitizeToFragment(html, { profile: "article-v1", maxMarkupCount: 3 })).resolves.toBeTruthy();
+    }
+    await expect(sanitizeToFragment("<br>".repeat(DEFAULT_MAX_MARKUP_COUNT + 1), { profile: "article-v1", maxMarkupCount: Infinity })).resolves.toBeTruthy();
+  });
+
+  it("leaves long text without markup alone, and does not apply to plain-text-v1, which parses nothing", async () => {
+    await expect(sanitizeToFragment("word ".repeat(150_000), { profile: "article-v1" })).resolves.toBeTruthy();
+    const text = "<".repeat(DEFAULT_MAX_MARKUP_COUNT + 1);
+    const { fragment } = await sanitizeToFragment(text, { profile: "plain-text-v1" });
+    expect(fragment.textContent).toBe(text);
+  });
+
+  it("<safe-fragment> rejects too much markup, using registerSafeFragment({ maxMarkupCount }), and clears stale content", async () => {
+    registerSafeFragment({ tagName: "sf-markup-limit", maxMarkupCount: 4 });
+    const el = document.createElement("sf-markup-limit") as SafeFragmentElement;
+    el.setAttribute("profile", "article-v1");
+    el.setAttribute("render-mode", "manual");
+    document.body.appendChild(el);
+    live.push(el);
+    el.html = "<p>a</p><p>b</p>";
+    expect((await el.render()).status).toBe("rendered");
+    el.html = "<p>a</p><p>b</p><br>";
+    const result = await el.render();
+    expect(result.status).toBe("rejected");
+    expect(result.error).toMatchObject({ code: "SOURCE_TOO_LARGE", details: { markupCount: 5, limit: 4 } });
+    expect(el.getRenderedRoot()!.textContent).toBe("");
   });
 });

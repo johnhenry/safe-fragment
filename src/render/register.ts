@@ -20,6 +20,8 @@ export interface RegisterSafeFragmentOptions {
   loadDOMPurify?: DOMPurifyLoader;
   /** Longest markup string accepted per render, in UTF-16 code units (default 1,000,000); longer sources reject with `SOURCE_TOO_LARGE`. */
   maxInputLength?: number;
+  /** Most `<` characters accepted per render (default 10,000), which bounds the sanitizer's time; more reject with `SOURCE_TOO_LARGE`. See `SanitizeToFragmentOptions.maxMarkupCount`. */
+  maxMarkupCount?: number;
   /** Resolves `cid:` URLs for profiles that allow them (email-v1). The library never fetches them; see `CidResolver`. */
   resolveCid?: CidResolver;
   /**
@@ -73,6 +75,7 @@ export function registerSafeFragment(options: RegisterSafeFragmentOptions = {}):
   const ElementClass = createSafeFragmentElementClass(HTMLElementBase, {
     fetchCapability,
     maxInputLength: options.maxInputLength,
+    maxMarkupCount: options.maxMarkupCount,
     resolveCid: options.resolveCid,
   });
   registry.define(tagName, ElementClass);
@@ -85,7 +88,7 @@ const classCache = new WeakMap<object, ReturnType<typeof createSafeFragmentEleme
  * built with default options and cached per `HTMLElement` base. Use it to
  * subclass or `customElements.define` the element yourself, or to
  * `instanceof`-check one. `registerSafeFragment()` builds its own class
- * (with your `fetch`/`maxInputLength` options) and is the usual route.
+ * (with your `fetch`/`maxInputLength`/`maxMarkupCount` options) and is the usual route.
  */
 export function getSafeFragmentElementClass(htmlElementBase?: typeof HTMLElement): ReturnType<typeof createSafeFragmentElementClass> {
   const base = htmlElementBase ?? getHTMLElementBase();

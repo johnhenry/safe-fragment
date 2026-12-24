@@ -13,6 +13,9 @@ import { getInertRealm, type InertRealmMode } from "../platform/realm.js";
 /** Default cap on the markup string handed to a sanitizer (UTF-16 code units); see `SanitizeOptions.maxInputLength`. */
 export const DEFAULT_MAX_INPUT_LENGTH = 1_000_000;
 
+/** Default cap on the number of `<` characters in the markup handed to an engine; see `SanitizeOptions.maxMarkupCount`. Set from `npm run bench` (safe-fragment#5). */
+export const DEFAULT_MAX_MARKUP_COUNT = 10_000;
+
 function assertInputWithinLimit(html: string, options: SanitizeOptions): void {
   const limit = options.maxInputLength ?? DEFAULT_MAX_INPUT_LENGTH;
   if (typeof html !== "string") {
@@ -21,6 +24,22 @@ function assertInputWithinLimit(html: string, options: SanitizeOptions): void {
   if (html.length > limit) {
     throw new SafeFragmentError("SOURCE_TOO_LARGE", `The markup source is ${html.length} characters; the limit is ${limit} (maxInputLength).`, {
       details: { length: html.length, limit },
+    });
+  }
+}
+
+/**
+ * An engine's cost grows with the number of nodes, faster than linearly for some markup, and one engine call cannot be
+ * interrupted, so the amount of markup is bounded before either engine runs (safe-fragment#5). Every element and comment
+ * in the input needs a `<`, so counting that character needs no parsing; it overcounts (end tags, text such as `a < b`).
+ */
+function assertMarkupWithinLimit(html: string, options: SanitizeOptions): void {
+  const limit = options.maxMarkupCount ?? DEFAULT_MAX_MARKUP_COUNT;
+  let markupCount = 0;
+  for (let i = html.indexOf("<"); i !== -1; i = html.indexOf("<", i + 1)) markupCount++;
+  if (markupCount > limit) {
+    throw new SafeFragmentError("SOURCE_TOO_LARGE", `The markup source has ${markupCount} "<" characters; the limit is ${limit} (maxMarkupCount).`, {
+      details: { markupCount, limit },
     });
   }
 }
@@ -43,12 +62,20 @@ export interface SanitizeOptions {
    */
   idPolicy?: IdPolicy;
   /**
-   * Largest accepted input, in UTF-16 code units (default 1,000,000). The
-   * DOMPurify fallback removes nodes one at a time and is quadratic on
-   * inputs with very many removed elements (100k of them took 12-47 s), so an
-   * unbounded string is a denial-of-service lever. Raise it deliberately.
+   * Largest accepted input, in UTF-16 code units (default 1,000,000). An
+   * unbounded string is a denial-of-service lever: raise it deliberately. The
+   * amount of markup in the input is bounded separately, by `maxMarkupCount`.
    */
   maxInputLength?: number;
+  /**
+   * Most `<` characters accepted in the input (default 10,000), counted before
+   * either engine runs; more throws `SOURCE_TOO_LARGE`. An element with an end
+   * tag has two. Both engines get slower than linearly on some markup, so this,
+   * not the length, is what bounds their time (docs/security-model.md, "Cost
+   * and denial of service"). Not applied to `mode: "text"` profiles, which
+   * parse nothing. `Infinity` turns it off.
+   */
+  maxMarkupCount?: number;
   /** Force a specific engine, bypassing feature detection. Test-only; not exposed on the public custom-element API. */
   forceEngine?: "native" | "dompurify";
   /** True if the input was truncated upstream (e.g. by the `src` fetch size cap) before reaching the sanitizer. */
@@ -93,6 +120,7 @@ export async function sanitize(doc: Document, html: string, profile: ProfileDefi
   assertInputWithinLimit(html, options);
   assertIdPolicy(options);
   if (profile.mode === "text") return textResult(doc, html, profile, options, start);
+  assertMarkupWithinLimit(html, options);
 
   const baseline = buildBaselineConfig(profile);
   const useNative = options.forceEngine === "native" || (options.forceEngine === undefined && hasNativeSanitizer(doc));
@@ -119,6 +147,7 @@ export function sanitizeSync(doc: Document, html: string, profile: ProfileDefini
   assertInputWithinLimit(html, options);
   assertIdPolicy(options);
   if (profile.mode === "text") return textResult(doc, html, profile, options, start);
+  assertMarkupWithinLimit(html, options);
 
   const baseline = buildBaselineConfig(profile);
   const useNative = options.forceEngine === "native" || (options.forceEngine === undefined && hasNativeSanitizer(doc));

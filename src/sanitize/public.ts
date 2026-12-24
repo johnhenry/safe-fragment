@@ -14,6 +14,12 @@ export interface SanitizeToFragmentOptions {
   document?: Document;
   /** Largest accepted input in UTF-16 code units (default 1,000,000); longer input throws `SOURCE_TOO_LARGE`. */
   maxInputLength?: number;
+  /**
+   * Most `<` characters accepted in the input (default 10,000); more throws `SOURCE_TOO_LARGE`. An element with an
+   * end tag has two. This bounds the sanitizer's time; set it lower for untrusted input in Safari, where sanitizing
+   * is slower. Not applied to `plain-text-v1`. `Infinity` turns it off.
+   */
+  maxMarkupCount?: number;
   /** Base URL that protocol-relative URLs inherit their scheme from. Defaults to `document.baseURI`. */
   baseUrl?: string;
   /**
@@ -70,6 +76,7 @@ export async function sanitizeToFragment(html: string, options: SanitizeToFragme
   const { profile, doc } = resolve(options);
   return sanitize(doc, html, profile, {
     maxInputLength: options.maxInputLength,
+    maxMarkupCount: options.maxMarkupCount,
     baseUrl: options.baseUrl,
     loadDOMPurify: options.loadDOMPurify,
     idPolicy: options.idPolicy,
@@ -89,6 +96,7 @@ export function sanitizeToFragmentSync(html: string, options: SanitizeToFragment
   const { profile, doc } = resolve(options);
   return sanitizeSync(doc, html, profile, {
     maxInputLength: options.maxInputLength,
+    maxMarkupCount: options.maxMarkupCount,
     baseUrl: options.baseUrl,
     idPolicy: options.idPolicy,
     resolveCid: options.resolveCid,
