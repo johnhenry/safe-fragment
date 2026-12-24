@@ -43,7 +43,8 @@ forced, overwriting whatever `rel` the markup carried.
 `<img src="/logout">` makes the browser issue a credentialed same-origin
 GET the moment the content renders (safe-fragment#6). If that matters,
 derive a profile with `blockRelativeAutoLoadUrls: true` (what `email-v1`
-does by default).
+does by default). The published v1 profiles keep this behavior; the default
+will be looked at again only if v2 profiles are made for another reason.
 
 ## `ui-v1`
 

@@ -274,7 +274,7 @@ documented interpretation over silently overreaching" instruction:
   parser does it in every document whose context has a policy, including an attached
   `about:blank` iframe (which inherits the page's CSP and its report endpoints). The library
   avoids it by parsing in documents of a same-origin `about:blank` iframe that is removed right
-  after it is made, on Chromium (`inertRealm: "auto"`, [ADR 0012](adr/0012-parse-realm-iframe-for-csp.md),
+  after it is made, on Chromium, secure context or not (`inertRealm: "auto"`, [ADR 0012](adr/0012-parse-realm-iframe-for-csp.md),
   [ADR 0013](adr/0013-detached-parse-realm.md)): a detached window has no policy to check. Observers
   see the iframe inserted and removed once per document; `inertRealm: "document"` never adds it and
   accepts the reports (safe-fragment#13, pinned in `test/integration/csp-violations.test.ts`, which
