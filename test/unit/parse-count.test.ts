@@ -98,6 +98,40 @@ describe("countParsed: elements", () => {
     }
   });
 
+  // What each of these does to the open elements decides whether everything after it is reopened, so one wrong rule makes
+  // the count far too low. `B` is many formatting elements, `P` many paragraphs.
+  const B = many(40, (i) => `<b a${i}>`);
+  const P = "<p>x</p>".repeat(40);
+  const shifts: Array<[string, string]> = [
+    ["a character reference in an attribute value", `<math><annotation-xml encoding="text&#47;html"><x-y><![CDATA[><p>${B}${P}]]>`],
+    ["a named one", `<math><annotation-xml encoding="text&sol;html"><x-y><![CDATA[><p>${B}${P}]]>`],
+    ["CDATA in <title> in SVG", `<svg><title><![CDATA[><p>${B}${P}]]>`],
+    ["CDATA in <mi>", `<math><mi><![CDATA[><p>${B}${P}]]>`],
+    ["U+0000 as the only text", `<p>${B}</p>\0${P}`],
+    ["U+0000 in a table", `<p>${B}</p><table>\0${P}`],
+    ["a space written as a reference in a table", `<p>${B}</p><table>&#32;${P}`],
+    ["a tab written as a reference in a table", `<p>${B}</p><table>&Tab;${P}`],
+    ["a space written as a reference in a column group", `<p>${B}</p><table><colgroup>&#x20;${P}`],
+    ["a space written as a reference after </body>", `<div>${B}x</div></body>&#32;${P}`],
+    ["the newline after <pre>", `<p>${B}</p><pre>\n${P}`],
+    ["CR LF after <pre>", `<p>${B}</p><pre>\r\n${P}`],
+    ["a newline as a reference after <listing>", `<p>${B}</p><listing>&#10;${P}`],
+    ["<search> in a list", `<li><search>${B}${"<li><search>x".repeat(40)}`],
+    ["</form> in a template", `<template><form><li>${B}</form> ${"<li>x".repeat(40)}`],
+    ["<command>", `<p>${B}</p><command>${P}`],
+    ["the text after <plaintext>", `<p>${B}</p><plaintext>x`],
+    ["the same value written differently", `<div>${"<b a='/'><b a='&sol;'><b a='&#47;'>".repeat(2)}</div>${P}`],
+    ["old select, noscript and comments together", `<noscript><!--</noscript><select><plaintext></select><p>${B}${P}-->`],
+  ];
+  for (const [name, html] of shifts) {
+    it(`is not misled by ${name}`, () => expect(elements(html)).toBeGreaterThanOrEqual(Math.max(...parsed(html))));
+  }
+
+  it("combines the differences between browsers", () => {
+    // Only a browser with the older `<select>` and `<noscript>` as text has the paragraphs.
+    expect(elements(`<noscript><!--</noscript><select><plaintext></select><p>${B}${P}-->`)).toBeGreaterThan(1_600);
+  });
+
   it("does not find a short input too large where it cannot follow every browser", () => {
     // Firefox closes the template in the first, and an element that is not a column group in the second. Chromium and
     // WebKit reopen nothing for the space in the third.
@@ -138,23 +172,35 @@ describe("countParsed: random markup", () => {
   ];
   const ODD = ["<!--c-->", "<!-- <b> -->", "<![CDATA[<b>]]>", "<?a>", "</>", "<!x>", "< ", "<b a='>'>", "<i a=b/>", "<!-->", "<!--", "-->"];
 
-  const run = (seed: number, runs: number, repeat: number, tail = false): void => {
+  // For `wide`: more names, and text and values that the parser reads in another way than they are written.
+  const WIDE_GROUPS = [
+    ...GROUPS,
+    "select option selectedcontent button optgroup div object".split(" "),
+    "pre listing search command form template p li".split(" "),
+    "bgsound basefont base link meta title noframes plaintext image keygen frame".split(" "),
+  ];
+  const WIDE_ODD = [...ODD, "\0", "&#32;", "&Tab;", "&#x20", "&#0;", "\n", "\r\n", "&#10;", "<![CDATA[>]]>", "<!--<script>", "</script", "&lt;b>"];
+  const WIDE_ATTRIBUTES = [" a='/'", " a='&sol;'", " a='&#47;'", " selected", " encoding='text&#47;html'", " type='hid&#100;en'"];
+
+  const run = (seed: number, runs: number, repeat: number, tail = false, wide = false): void => {
     const prng = makeRng(seed);
+    const [names, odd] = wide ? [WIDE_GROUPS, WIDE_ODD] : [GROUPS, ODD];
     const pick = <T>(list: readonly T[]): T => list[prng.int(list.length)]!;
     for (let n = 0; n < runs; n++) {
-      const groups = [pick(GROUPS), pick(GROUPS), pick(GROUPS)];
+      const groups = [pick(names), pick(names), pick(names)];
       const token = (): string => {
         const name = pick(pick(groups));
         const kind = prng.int(100);
         if (kind < 45)
-          return `<${name}${prng.int(3) ? "" : ` a${prng.int(6)}`}${prng.int(20) ? "" : " color=x encoding=text/html type=hidden"}${prng.int(16) ? "" : "/"}>`;
+          return `<${name}${prng.int(3) ? "" : ` a${prng.int(6)}`}${prng.int(20) ? "" : " color=x encoding=text/html type=hidden"}${wide && !prng.int(4) ? pick(WIDE_ATTRIBUTES) : ""}${prng.int(16) ? "" : "/"}>`;
         if (kind < 75) return `</${name}>`;
-        return kind < 92 ? pick(["x", " ", "x", "y z"]) : pick(ODD);
+        return kind < 92 ? pick(["x", " ", "x", "y z"]) : pick(odd);
       };
       const tokens = (max: number): string => many(1 + prng.int(max), token);
       let html = repeat ? tokens(6).repeat(1 + prng.int(8)) + tokens(6).repeat(1 + prng.int(repeat)) + tokens(6) : tokens(pick([6, 20, 60]));
       if (tail) html += `${many(12, (i) => `<b z${i}>`)}${`<${pick(["p", "div", "tr", "td", "li"])}>x`.repeat(12)}`;
-      const count = elements(html);
+      const { elements: count, cost } = countParsed(html, Infinity);
+      if (cost === Infinity) continue; // Not every browser handles it, see "<selectedcontent>".
       const real = Math.max(...parsed(html));
       if (count < real) expect.fail(`${JSON.stringify(html)}: counted ${count}, the browser made ${real}`);
     }
@@ -163,6 +209,49 @@ describe("countParsed: random markup", () => {
   it("never counts fewer elements than the browser creates", () => run(20261224, 12_000, 0), 60_000);
   it("nor when a pattern repeats", () => run(20261225, 2_500, 30), 60_000);
   it("nor when what comes before decides how much is reopened", () => run(20261226, 6_000, 0, true), 60_000);
+  it("nor with text, values and names that are read in a special way", () => {
+    run(20261227, 12_000, 0, false, true);
+    run(20261228, 12_000, 0, true, true);
+  }, 120_000);
+});
+
+// The parser copies the content of the chosen `<option>` into each `<selectedcontent>`.
+describe("countParsed: <selectedcontent>", () => {
+  const display = "<selectedcontent></selectedcontent>";
+  const cost = (html: string): number => countParsed(html, Infinity).cost;
+
+  it("counts the copies", () => {
+    const icons = "<i>x</i>".repeat(100);
+    for (const html of [
+      `<select>${display.repeat(30)}<option selected>${icons}</option></select>`,
+      `<select><option selected>${icons}</option>${display.repeat(30)}</select>`,
+      `<select>${display}${`<option selected>${icons}</option>`.repeat(5)}</select>`,
+      `<select>${display.repeat(30)}<option selected>${icons}`,
+    ]) {
+      expect(elements(html)).toBeGreaterThanOrEqual(Math.max(...parsed(html)));
+    }
+    expect(cost(`<select>${display.repeat(30)}<option selected>${icons}</option></select>`)).toBeGreaterThan(3_000);
+    expect(cost(`<select>${display.repeat(30)}<option>${"x".repeat(100_000)}</option></select>`)).toBeGreaterThan(20_000);
+  });
+
+  it("does not allow an option in an option with it", () => {
+    // Not every browser handles these, so they are not parsed here.
+    for (const html of [
+      `<select>${display}<option selected><div><option selected>`,
+      `<select><option selected><div><option selected></option></div></option>${display}`,
+    ]) {
+      expect(cost(html)).toBe(Infinity);
+    }
+    expect(cost("<select><option selected><div><option selected>")).toBeLessThan(10);
+    expect(cost(`<select><option><div><option></select><select>${display}<option>x</select>`)).toBeLessThan(20);
+  });
+
+  it("leaves an ordinary customizable select alone", () => {
+    const options = '<option value="x"><img src="/x.png" alt=""><span>Name</span></option>'.repeat(200);
+    const select = `<select><button>${display}</button>${options}</select>`;
+    expect(cost(select)).toBeLessThan(1_800);
+    expect(cost(select.repeat(2))).toBeLessThan(3_600);
+  });
 });
 
 describe("countParsed: attributes", () => {
@@ -253,6 +342,13 @@ describe("countParsed: cost beyond the number of elements", () => {
     expect(cost(`<p><b>${reopened}`)).toBeLessThan(203);
     expect(cost(`<p><b${many(64, (i) => ` a${i}`)}>${reopened}`)).toBeGreaterThan(400);
     expect(cost(`<p><b title="${"x".repeat(5_000)}">${reopened}`)).toBeGreaterThan(700);
+  });
+
+  it("counts elements more that are nested very deep", () => {
+    expect(cost("<div>".repeat(100))).toBe(100);
+    expect(cost("<div>".repeat(400))).toBeLessThan(DEFAULT_MAX_MARKUP_COUNT);
+    expect(cost("<div>".repeat(1_000))).toBeGreaterThan(DEFAULT_MAX_MARKUP_COUNT);
+    expect(cost("<div>x</div>".repeat(3_000))).toBe(3_000);
   });
 
   it("counts comparing many open formatting elements with each other", () => {

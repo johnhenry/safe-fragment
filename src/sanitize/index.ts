@@ -62,7 +62,7 @@ function assertParsedWithinLimits(html: string, options: SanitizeOptions): void 
   if (markupLimit === Infinity && attributeLimit === Infinity) return;
   const { cost, attributes: attributeCount } = countParsed(html, markupLimit);
   if (cost > markupLimit) {
-    const message = `The parser would make more elements of the markup source than the limit of ${markupLimit} (maxMarkupCount). Formatting tags that are not closed are the usual reason.`;
+    const message = `The parser would make more elements of the markup source than the limit of ${markupLimit} (maxMarkupCount). Tags that are not closed are the usual reason.`;
     throw new SafeFragmentError("SOURCE_TOO_LARGE", message, { details: { elementCount: Math.ceil(cost), limit: markupLimit } });
   }
   if (attributeCount > attributeLimit) {

@@ -188,6 +188,15 @@ describe("markup that the parser multiplies", () => {
     ["reopened next to table rows", `<table>${tags(200, (i) => `<font size=${i}>`)}${"x<tr>".repeat(200)}`],
     ["reopened with many attributes", `<p><b${attributes(200, "a")}>${"<p>x".repeat(1_500)}`],
     ["reopened with a long value", `<p><a href="https://example.com/${"x".repeat(20_000)}">${"<p>x".repeat(1_000)}`],
+    [
+      "reopened in CDATA that is not CDATA",
+      `<math><annotation-xml encoding="text&#47;html"><x-y><![CDATA[><p>${tags(200, (i) => `<b a${i}>`)}${"<p>x".repeat(200)}]]>`,
+    ],
+    ["reopened after dropped text", `<p>${tags(200, (i) => `<b a${i}>`)}</p>\0${"<p>x</p>".repeat(200)}`],
+    ["reopened after <pre> and a newline", `<p>${tags(200, (i) => `<b a${i}>`)}</p><pre>\n${"<p>x</p>".repeat(200)}`],
+    ["an option copied many times", `<select>${"<selectedcontent></selectedcontent>".repeat(200)}<option selected>${"<i>x</i>".repeat(200)}</option></select>`],
+    ["a selected option in a selected option", "<select><selectedcontent></selectedcontent><option selected><div><option selected>"],
+    ["elements nested very deep", "<picture><img>".repeat(800)],
     ["many open formatting elements", tags(1_000, (i) => `<b${attributes(60, "a")} id=${i}>`)],
   ];
 
@@ -213,6 +222,8 @@ describe("markup that the parser multiplies", () => {
         `<font face="Arial" size="2"><b>`,
         "<p>para <i>one<p>two <a href='/x'>three<br>".repeat(300),
         `<table>${"<tr><td><font color=red><b>cell<td>cell".repeat(200)}</table>`,
+        `<select><button><selectedcontent></selectedcontent></button>${"<option><b>x</b> y</option>".repeat(50)}</select>`,
+        "<pre>\nx &amp; <b>y</b></pre>".repeat(20),
         '<svg viewBox="0 0 1 1"><title>x</title><path d="M0 0"/></svg>'.repeat(50),
         "<strong><div><p>card</p></div></strong>".repeat(100),
       ].join("\n");

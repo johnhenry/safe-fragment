@@ -86,7 +86,32 @@ interface Open {
   kind: number;
   /** What a copy of it counts. */
   weight: number;
+  /** See `Tag`. */
+  names?: string;
+  unclear?: boolean;
   open: boolean;
+  /** For an `<option>`: the cost and the position where it started. */
+  from?: { cost: number; position: number };
+}
+
+/** A tag as the tokenizer reads it. */
+interface Tag {
+  name: string;
+  isEnd: boolean;
+  attributes: Map<string, string>;
+  /** Attributes, duplicates included. */
+  count: number;
+  selfClosing: boolean;
+  /** The input ends in the tag, which is dropped. */
+  cut: boolean;
+  /** Where it ends. */
+  end: number;
+  length: number;
+  /** For formatting elements: the same for the same name and attributes. */
+  key: string;
+  /** Its name and attribute names, and whether the values may equal others that are written differently (`&sol;` and `/`). */
+  names: string;
+  unclear: boolean;
 }
 
 /** What a start tag did: used up, changed the mode so that it is looked at again, or left to the rules for the body. */
@@ -113,6 +138,10 @@ export interface ParserVariant {
   oldAdoption: boolean;
   /** `<noscript>` holds text, not markup (Firefox, except in `DOMParser`). */
   rawNoscript: boolean;
+  /** `<command>` has no content (Chromium 143, not 153). */
+  oldCommand: boolean;
+  /** `<![CDATA[` directly in `<foreignObject>`, `<mi>` and the like is a comment up to the next `>` (Chromium 143 to 153, not 159). */
+  oldCdata: boolean;
   /** Parsed as a page (`DOMParser`), where `</body>` counts: Chromium and WebKit reopen nothing for spaces after it. */
   page: boolean;
 }
@@ -124,8 +153,23 @@ const ATTRIBUTE = new RegExp(
 );
 const TAG = new RegExp(`</?[a-zA-Z][^${SPACE}/>]*`, "y");
 const ONLY_SPACE = new RegExp(`^[${SPACE}]*$`);
+const SPACE_REFERENCE = /&(?:#(?:0*(?:9|10|12|13|32)(?![0-9])|[xX]0*(?:9|[aA]|[cC]|[dD]|20)(?![0-9a-fA-F]));?|Tab;|NewLine;)/g;
+const NEWLINE = /^(?:\n|&#(?:0*10|[xX]0*[aA]);?|&NewLine;)$/;
 const COMMENT_END = /-->|--!>/g;
+/** What the parser replaces in a name, and in a value. */
+const REPLACED = /[\0\ud800-\udfff]/g;
+const REWRITTEN = /[&\0\r\ud800-\udfff]/;
+const REFERENCE = /&(?:#(?:x([0-9a-f]+)|([0-9]+));?|(sol|plus);)/gi;
 const lower = (text: string): string => text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+
+/** An attribute value with the character references that can stand for a character of the values compared here. */
+function decoded(value: string | undefined): string {
+  return (value ?? "").replace(REFERENCE, (all, hex: string | undefined, decimal: string | undefined, name: string | undefined) => {
+    if (name) return name === "sol" ? "/" : name === "plus" ? "+" : all;
+    const code = hex ? parseInt(hex, 16) : Number(decimal);
+    return code < 128 ? String.fromCharCode(code) : all;
+  });
+}
 
 /**
  * What one copy of a formatting element counts. A copy has all the attributes and values of the first, so a long tag
@@ -143,12 +187,22 @@ function compareCost(others: number, attributes: number): number {
   return (others * (40 + attributes * attributes)) / 80_000;
 }
 
+/**
+ * What an element nested `depth` deep counts on top of itself. Both engines take time for each element that grows with
+ * its depth, for some elements with the square of it. Ordinary pages stay below 100 (the deepest of 23,000 files: 43).
+ */
+function depthCost(depth: number): number {
+  return depth > 100 ? (depth - 100) / 20 : 0;
+}
+
 class Counter {
   elements = 0;
   /** What costs time without being an element, in elements. */
   extra = 0;
   /** After `</body>` in a page, until there is content again. */
   private afterBody = false;
+  /** Where a `<pre>` tag ended: the parser drops a newline there. */
+  private afterPre = -1;
   /** Set once the open elements may not be what this browser has. */
   uncertain = false;
   /** The weight of all formatting elements in the input so far, and the highest of one. */
@@ -156,18 +210,30 @@ class Counter {
   private heaviest = 0;
   /** Set while a raw text element is open: the tokenizer skips to its end tag. */
   rawElement: Open | undefined;
+  private readonly stack: Open[] = [];
   private readonly root = this.make("html");
-  private readonly stack: Open[] = [this.root];
   private readonly modes: Open[] = [this.root];
+  /** The open elements that end the search for a scope. */
+  private readonly scopes: Open[] = [this.root];
   private readonly list: Entry[] = [];
   /** The insertion mode inside each open `<template>`. */
   private readonly templates: string[] = [];
   private readonly kinds = new Map<string, number>();
   private form: Open | undefined;
+  /** Where in the input the current token starts. */
+  position = 0;
+  /**
+   * The browser copies the content of the chosen `<option>` into every `<selectedcontent>` of the `<select>`, while it
+   * parses: how many of those the open `<select>` has, its largest option, and whether it has an option in an option.
+   */
+  private displays = 0;
+  private largestOption = 0;
+  private nestedOption = false;
   /** How many of each element are open, to answer most scope questions without a search. */
   private readonly openCount = new Map<string, number>();
 
   constructor(private readonly variant: ParserVariant) {
+    this.stack.push(this.root);
     this.elements = 0; // The root is not counted.
   }
 
@@ -185,9 +251,10 @@ class Counter {
 
   private make(name: string, kind = 0, weight = 1): Open {
     this.elements++;
+    this.extra += depthCost(this.stack.length);
     let flags = FLAGS.get(name) ?? (name.includes(" ") ? FOREIGN : 0);
     if (name === "select" && !this.variant.oldSelect) flags |= ANY_SCOPE;
-    if (name === "dialog" && this.variant.engine !== "gecko") flags &= ~SPECIAL;
+    if ((name === "dialog" || name === "search") && this.variant.engine !== "gecko") flags &= ~SPECIAL;
     return { name, flags, kind, weight, open: false };
   }
 
@@ -199,6 +266,7 @@ class Counter {
     el.open = true;
     this.stack.push(el);
     if (el.flags & MODE) this.modes.push(el);
+    if (el.flags & SCOPE) this.scopes.push(el);
     this.openCount.set(el.name, (this.openCount.get(el.name) ?? 0) + 1);
     return el;
   }
@@ -209,14 +277,58 @@ class Counter {
 
   private closed(el: Open): void {
     el.open = false;
+    if (el.from) this.countOption(el.from);
     this.openCount.set(el.name, this.openCount.get(el.name)! - 1);
   }
 
   private pop(): Open {
     const el = this.stack.pop()!;
     if (el.flags & MODE) this.modes.pop();
+    if (el.flags & SCOPE) this.scopes.pop();
     this.closed(el);
     return el;
+  }
+
+  private openSelect(): void {
+    if (!this.isOpen("select")) {
+      this.displays = this.largestOption = 0;
+      this.nestedOption = false;
+    }
+  }
+
+  private openOption(option: Open): void {
+    option.from = { cost: this.cost, position: this.position };
+    if ((this.openCount.get("option") ?? 0) > 1) this.nestedOption = true;
+    this.checkNestedOption();
+  }
+
+  /** The option is complete: it may be the chosen one. Its text and attributes are copied too, so length counts. */
+  private countOption(from: { cost: number; position: number }): void {
+    if (!this.isOpen("select") || this.cost === Infinity) return;
+    const size = this.cost - from.cost + (this.position - from.position) / 100;
+    this.largestOption = Math.max(this.largestOption, size);
+    this.elements += Math.ceil(this.displays * size);
+  }
+
+  private openSelectedContent(): void {
+    if (!this.isOpen("select")) return;
+    this.displays++;
+    // It may be filled at once, and the others again.
+    this.elements += Math.ceil(this.displays * this.largestOption);
+    this.checkNestedOption();
+  }
+
+  /** Not valid HTML, and Chromium (143 to 161) does not handle nested options that it has to copy, however few. */
+  private checkNestedOption(): void {
+    if (this.nestedOption && this.displays) this.extra = Infinity;
+  }
+
+  /** The input ends, which closes everything. */
+  finish(): void {
+    for (let i = this.stack.length - 1; i > 0; i--) {
+      const { from } = this.stack[i]!;
+      if (from) this.countOption(from);
+    }
   }
 
   private isOpen(name: string): boolean {
@@ -241,6 +353,11 @@ class Counter {
     return false;
   }
 
+  /** A `<select>` ends a scope itself, so only the innermost of those can be it. */
+  private get inSelect(): boolean {
+    return !this.variant.oldSelect && this.scopes[this.scopes.length - 1]!.name === "select";
+  }
+
   /** Closes `name` and everything in it, if it is in scope. */
   private closeInScope(name: string, barrier = SCOPE): boolean {
     if (!this.inScope(name, barrier)) return false;
@@ -259,37 +376,43 @@ class Counter {
 
   private copy(el: Open): Open {
     this.extra += el.weight - 1;
-    return this.make(el.name, el.kind, el.weight);
+    const copy = this.make(el.name, el.kind, el.weight);
+    copy.names = el.names;
+    copy.unclear = el.unclear;
+    return copy;
   }
 
   private clearToMarker(): void {
     while (this.list.length && this.list.pop());
   }
 
-  private addFormatting(name: string, attributes: Map<string, string>, tagLength: number): void {
+  private addFormatting(name: string, { attributes, key, length, names, unclear }: Tag): void {
     const { list, kinds } = this;
-    const key =
-      name +
-      [...attributes]
-        .map((pair) => JSON.stringify(pair))
-        .sort()
-        .join("");
     const kind = kinds.get(key) ?? kinds.size + 1;
     kinds.set(key, kind);
     let alike = 0;
+    let maybeAlike = 0;
     let i = list.length - 1;
     for (; i >= 0 && list[i]; i--) {
-      // Firefox reopens any number of `<nobr>`.
-      if (list[i]!.kind === kind && ++alike === 3 && !(name === "nobr" && this.variant.engine === "gecko")) {
+      const other = list[i]!;
+      if (other.kind !== kind) {
+        if (other.names === names && (unclear || other.unclear)) maybeAlike++;
+      } else if (++alike === 3 && !(name === "nobr" && this.variant.engine === "gecko")) {
+        // Firefox reopens any number of `<nobr>`.
         list.splice(i, 1);
         break;
       }
     }
+    // Which one the browser leaves out of the list depends on the values.
+    if (maybeAlike && alike + maybeAlike >= 3) this.uncertain = true;
     this.extra += compareCost(list.length - i, attributes.size);
-    const weight = copyWeight(attributes.size, tagLength);
+    const weight = copyWeight(attributes.size, length);
     this.formatted += weight;
     this.heaviest = Math.max(this.heaviest, weight);
-    list.push(this.push(this.make(name, kind, weight)));
+    const el = this.push(this.make(name, kind, weight));
+    el.names = names;
+    el.unclear = unclear;
+    list.push(el);
   }
 
   private findFormatting(name: string): Open | undefined {
@@ -398,10 +521,11 @@ class Counter {
     return !(name === "math annotation-xml" && tag === "svg");
   }
 
-  text(text: string): void {
+  text(text: Text, from: number): void {
     if (this.onlyForeign) return;
     if (this.inOldSelect) return;
-    const space = ONLY_SPACE.test(text);
+    if (text === "none" || (text === "newline" && from === this.afterPre)) return;
+    const space = text !== "other";
     if (space && this.afterBody) return;
     this.afterBody = false;
     this.checkColumns();
@@ -415,7 +539,8 @@ class Counter {
     this.reopen();
   }
 
-  start(tag: string, attributes: Map<string, string>, selfClosing: boolean, tagLength: number): void {
+  start(token: Tag): void {
+    const { name: tag, attributes, selfClosing } = token;
     if (this.inForeign(tag)) {
       if (!LEAVES_FOREIGN.has(tag) && !(tag === "font" && (attributes.has("color") || attributes.has("face") || attributes.has("size")))) {
         this.startForeign(tag, attributes, selfClosing, this.current.name.startsWith("svg ") ? "svg" : "math");
@@ -428,7 +553,7 @@ class Counter {
     do step = this.startInTable(tag, attributes);
     while (step === "again");
     this.checkColumns();
-    if (step === "body") this.startInBody(tag, attributes, selfClosing, tagLength);
+    if (step === "body") this.startInBody(token);
   }
 
   /** Firefox closes any element that is current here for the next text or tag, which is not followed further. */
@@ -448,7 +573,7 @@ class Counter {
 
   private startForeign(tag: string, attributes: Map<string, string>, selfClosing: boolean, namespace: string): void {
     const el = this.make(`${namespace} ${tag}`);
-    if (el.name === "math annotation-xml" && /^(?:text\/html|application\/xhtml\+xml)$/i.test(attributes.get("encoding") ?? "")) el.flags |= HTML_INSIDE;
+    if (el.name === "math annotation-xml" && /^(?:text\/html|application\/xhtml\+xml)$/i.test(decoded(attributes.get("encoding")))) el.flags |= HTML_INSIDE;
     if (!selfClosing) this.push(el);
   }
 
@@ -476,8 +601,7 @@ class Counter {
     if (mode === "body") return "body";
     if (mode === "template") {
       if (!part) {
-        if (!IN_HEAD.has(tag) || ((tag === "title" || tag === "noframes") && this.variant.engine !== "gecko"))
-          this.templates[this.templates.length - 1] = "body";
+        if (!(this.variant.engine === "gecko" ? IN_HEAD : IN_HEAD_NOT_GECKO).has(tag)) this.templates[this.templates.length - 1] = "body";
         return "body";
       }
       this.templates[this.templates.length - 1] = tag === "col" ? "colgroup" : tag === "tr" ? "section" : tag === "td" || tag === "th" ? "row" : "table";
@@ -544,7 +668,7 @@ class Counter {
       this.insert(tag === "col" ? "colgroup" : "tbody");
       return "again";
     }
-    if (tag === "input" && lower(attributes.get("type") ?? "") === "hidden") {
+    if (tag === "input" && lower(decoded(attributes.get("type"))) === "hidden") {
       this.make(tag);
       return "done";
     }
@@ -595,19 +719,21 @@ class Counter {
     return "done";
   }
 
-  private startInBody(tag: string, attributes: Map<string, string>, selfClosing: boolean, tagLength: number): void {
+  private startInBody(token: Tag): void {
+    const { name: tag, attributes, selfClosing } = token;
     if (IGNORED_START.has(tag) || TABLE_PART_TAGS.has(tag)) return;
     if (CLOSES_P.has(tag) || HEADING_TAGS.has(tag) || tag === "table" || tag === "plaintext" || tag === "xmp" || tag === "hr") {
       this.closeInScope("p", BUTTON_SCOPE);
       if (HEADING_TAGS.has(tag) && this.current.flags & HEADING) this.pop();
       if (tag === "hr") {
-        if (!this.variant.oldSelect && this.inScope("select")) this.popImplied();
+        if (this.inSelect) this.popImplied();
         this.make(tag);
         return;
       }
       if (tag === "xmp") this.reopen();
       const el = this.insert(tag);
       if (tag === "xmp" || tag === "plaintext") this.rawElement = el;
+      if (tag === "pre" || tag === "listing") this.afterPre = token.end;
       return;
     }
     if (tag === "form") {
@@ -631,7 +757,7 @@ class Counter {
       this.insert(tag);
       return;
     }
-    if (VOID.has(tag)) {
+    if (VOID.has(tag) || (tag === "command" && this.variant.oldCommand)) {
       this.make(tag);
       return;
     }
@@ -647,7 +773,7 @@ class Counter {
       return;
     }
     if (tag === "option" || tag === "optgroup") {
-      if (!this.variant.oldSelect && this.inScope("select")) this.popImplied(tag === "option" ? "optgroup" : "");
+      if (this.inSelect) this.popImplied(tag === "option" ? "optgroup" : "");
       else if (this.current.name === "option") this.pop();
     } else if (tag === "rb" || tag === "rtc" || tag === "rp" || tag === "rt") {
       if (this.inScope("ruby")) this.popImplied(tag === "rb" || tag === "rtc" ? "" : "rtc");
@@ -683,9 +809,12 @@ class Counter {
     } else if (VOID_REOPENING.has(tag) || tag === "image") {
       this.make(tag);
     } else if (FORMATTING.has(tag)) {
-      this.addFormatting(tag, attributes, tagLength);
+      this.addFormatting(tag, token);
     } else {
-      this.insert(tag);
+      if (tag === "select") this.openSelect();
+      const el = this.insert(tag);
+      if (tag === "option") this.openOption(el);
+      else if (tag === "selectedcontent") this.openSelectedContent();
       if (SCOPED.has(tag)) this.list.push(null);
     }
   }
@@ -711,7 +840,9 @@ class Counter {
       } else {
         const inSvg = this.current.name.startsWith("svg");
         const cased = CASED_SVG.has(tag) && this.variant.engine !== "gecko";
-        for (let i = this.stack.length - 1; i > 0; i--) {
+        const open = this.isOpen(`svg ${tag}`) || this.isOpen(`math ${tag}`);
+        if (!open && cased) return;
+        for (let i = this.stack.length - 1; open && i > 0; i--) {
           const el = this.stack[i]!;
           if (!(el.flags & FOREIGN)) {
             if (cased && inSvg) return;
@@ -819,6 +950,8 @@ class Counter {
       this.closed(form);
       // Chromium goes on to close a form around it.
       if (this.variant.engine === "blink") this.endOther(tag);
+    } else if (tag === "form" && this.variant.engine === "blink") {
+      this.endOther(tag); // In a <template>.
     } else if (BLOCK_END.has(tag) || tag === "dd" || tag === "dt" || (!this.variant.oldSelect && tag === "select")) {
       this.closeInScope(tag);
     } else if (tag === "li") {
@@ -854,8 +987,9 @@ class Counter {
     }
   }
 
-  get inForeignContent(): boolean {
-    return !!(this.current.flags & FOREIGN);
+  /** `<![CDATA[` starts text here, not a comment. */
+  get allowsCdata(): boolean {
+    return this.variant.oldCdata ? this.onlyForeign : !!(this.current.flags & FOREIGN);
   }
 }
 
@@ -868,6 +1002,8 @@ const CASED_SVG = words(
 );
 
 const IN_HEAD = words("base basefont bgsound link meta noframes script style template title");
+/** Chromium and WebKit take the others for content when they are the first in a `<template>`. */
+const IN_HEAD_NOT_GECKO = words("link meta script style template");
 const ROW = words("tr");
 
 /** Where the end tag of a raw text element starts, or -1. `<!--` in a script can hide one `</script>`. */
@@ -896,37 +1032,100 @@ function rawTextEnd(html: string, tag: string, from: number): number {
   return -1;
 }
 
-/** Stops soon after `cost` is over `limit`. */
-export function countVariant(html: string, limit: number, variant: ParserVariant): ParseCount {
+/** What the parser sees of a text. It decides what is open afterwards. */
+type Text = "none" | "newline" | "space" | "other";
+
+/** `raw`: without character references (CDATA). */
+function readText(text: string, raw: boolean): Text {
+  if (text.includes("\r")) text = text.replace(/\r\n?/g, "\n");
+  // The parser drops U+0000.
+  if (text.includes("\0")) text = text.replaceAll("\0", "");
+  if (!text) return "none";
+  if (NEWLINE.test(text)) return "newline";
+  return ONLY_SPACE.test(raw || !text.includes("&") ? text : text.replace(SPACE_REFERENCE, " ")) ? "space" : "other";
+}
+
+/** What a variant has read of the input, by position, for the next one. */
+interface Read {
+  tags: Map<number, Tag | undefined>;
+  texts: Map<number, Text>;
+}
+
+/** The tag that starts at `at`, or `undefined` if none does. */
+function readTag(html: string, at: number): Tag | undefined {
+  TAG.lastIndex = at;
+  const match = TAG.exec(html);
+  if (!match) return undefined;
+  const isEnd = match[0][1] === "/";
+  const name = lower(match[0].slice(isEnd ? 2 : 1));
+  const attributes = new Map<string, string>();
+  let count = 0;
+  let cut = true;
+  let selfClosing = false;
+  ATTRIBUTE.lastIndex = TAG.lastIndex;
+  for (let part = ATTRIBUTE.exec(html); part; part = ATTRIBUTE.exec(html)) {
+    if (part[1] === undefined) {
+      cut = false;
+      selfClosing = part[0].endsWith("/>");
+      break;
+    }
+    count++;
+    const attribute = lower(part[1]);
+    if (!attributes.has(attribute)) attributes.set(attribute, part[2] ?? part[3] ?? part[4] ?? "");
+  }
+  const end = cut ? html.length : ATTRIBUTE.lastIndex;
+  let key = name;
+  let names = name;
+  let unclear = false;
+  if (!isEnd && FORMATTING.has(name) && count) {
+    key += [...attributes]
+      .map((pair) => JSON.stringify(pair))
+      .sort()
+      .join("");
+    names = [name, ...[...attributes.keys()].sort()].join(" ").replace(REPLACED, "\ufffd");
+    unclear = REWRITTEN.test(html.slice(at, end));
+  }
+  return { name, isEnd, attributes, count, selfClosing, cut, end, length: end - at, key, names, unclear };
+}
+
+/** Stops soon after `cost` is over `limit`. `read` is shared between the variants of one input. */
+export function countVariant(html: string, limit: number, variant: ParserVariant, { tags, texts }: Read = { tags: new Map(), texts: new Map() }): ParseCount {
   const counter = new Counter(variant);
   const rootAttributes = new Set<string>();
   let maxAttributes = 0;
-  const result = (): ParseCount => ({ elements: counter.elements, cost: counter.cost, attributes: maxAttributes });
+  const result = (): ParseCount => {
+    counter.position = html.length;
+    counter.finish();
+    return { elements: counter.elements, cost: counter.cost, attributes: maxAttributes };
+  };
   let at = 0;
   let textFrom = 0;
-  const flushText = (to: number): void => {
+  const flushText = (to: number, raw = false): void => {
     if (to <= textFrom) return;
-    counter.text(html.slice(textFrom, to));
+    const key = textFrom * (html.length + 1) + to;
+    let text = texts.get(key);
+    if (!text) texts.set(key, (text = readText(html.slice(textFrom, to), raw)));
+    counter.text(text, textFrom);
     if (counter.uncertain) counter.addWorstCase("");
   };
   while (counter.cost <= limit) {
     at = html.indexOf("<", at);
     if (at === -1) break;
-    TAG.lastIndex = at;
-    const match = TAG.exec(html);
-    if (!match) {
+    let token = tags.get(at);
+    if (!token && !tags.has(at)) tags.set(at, (token = readTag(html, at)));
+    if (!token) {
       const next = html[at + 1];
       let end: number;
       if (html.startsWith("<!--", at)) {
         COMMENT_END.lastIndex = at + 4;
         const short = /^-?>/.exec(html.slice(at + 4, at + 6));
         end = short ? at + 4 + short[0].length : COMMENT_END.exec(html) ? COMMENT_END.lastIndex : 0;
-      } else if (html.startsWith("<![CDATA[", at) && counter.inForeignContent) {
+      } else if (html.startsWith("<![CDATA[", at) && counter.allowsCdata) {
         flushText(at);
         // Text, whatever is in it.
         textFrom = at + 9;
         end = html.indexOf("]]>", textFrom);
-        flushText(end === -1 ? html.length : end);
+        flushText(end === -1 ? html.length : end, true);
         textFrom = at;
         end = end === -1 ? 0 : end + 3;
       } else if (next === "!" || next === "?" || (next === "/" && at + 2 < html.length)) {
@@ -942,43 +1141,26 @@ export function countVariant(html: string, limit: number, variant: ParserVariant
     }
     flushText(at);
     textFrom = html.length;
-    // The rest of the tag.
-    const isEnd = match[0][1] === "/";
-    const tag = lower(match[0].slice(isEnd ? 2 : 1));
-    const attributes = new Map<string, string>();
-    let count = 0;
-    let done = false;
-    let selfClosing = false;
-    ATTRIBUTE.lastIndex = TAG.lastIndex;
-    for (;;) {
-      const part = ATTRIBUTE.exec(html);
-      if (!part) break; // The input ends in the tag, which is dropped.
-      if (part[1] === undefined) {
-        done = true;
-        selfClosing = part[0].endsWith("/>");
-        break;
-      }
-      count++;
-      const name = lower(part[1]);
-      if (!attributes.has(name)) attributes.set(name, part[2] ?? part[3] ?? part[4] ?? "");
-    }
+    const { name: tag, isEnd, attributes, count } = token;
     if (count > maxAttributes) maxAttributes = count;
-    if (!done) return result();
+    if (token.cut) return result();
     if (tag === "html" || tag === "body") {
       // The attributes of every one of these tags end up on the same element.
       for (const name of attributes.keys()) rootAttributes.add(name);
       maxAttributes = Math.max(maxAttributes, rootAttributes.size);
     }
-    const tagLength = ATTRIBUTE.lastIndex - at;
-    at = textFrom = ATTRIBUTE.lastIndex;
+    counter.position = at;
+    at = textFrom = token.end;
     if (isEnd) {
       counter.end(tag);
       if (counter.uncertain) counter.addWorstCase(tag);
       continue;
     }
-    counter.start(tag, attributes, selfClosing, tagLength);
+    counter.start(token);
     if (counter.uncertain) counter.addWorstCase(tag);
     if (counter.rawElement) {
+      // Text after `<plaintext>` is ordinary text for the parser, which reopens formatting elements for it.
+      if (tag === "plaintext" && at < html.length) counter.text("other", at);
       at = rawTextEnd(html, counter.rawElement.name, at);
       textFrom = at === -1 ? html.length : at; // Text in there reopens nothing; the end tag is next.
       if (at === -1) break;
@@ -988,23 +1170,30 @@ export function countVariant(html: string, limit: number, variant: ParserVariant
   return result();
 }
 
-const CURRENT: ParserVariant = { engine: "blink", oldSelect: false, oldAdoption: false, rawNoscript: false, page: false };
+const CURRENT: ParserVariant = { engine: "blink", oldSelect: false, oldAdoption: false, rawNoscript: false, oldCommand: false, oldCdata: false, page: false };
 
 /** The highest counts of every variant that can matter for `html`. Stops soon after `cost` is over `limit`. */
 export function countParsed(html: string, limit: number): ParseCount {
+  // Which of the differences can matter for this input, in every combination: a browser can have several of them.
+  const select = /<select/i.test(html);
+  const noscript = /<noscript/i.test(html);
+  const bodyEnd = html.search(/<\/(?:body|html)/i);
+  const page = bodyEnd !== -1 && /<[a-z]/i.test(html.slice(bodyEnd));
   const variants: ParserVariant[] = [CURRENT, { ...CURRENT, oldAdoption: true }, { ...CURRENT, engine: "gecko" }];
   if (/<form[^]*<form/i.test(html)) variants.push({ ...CURRENT, engine: "webkit" });
-  if (/<select/i.test(html)) {
-    variants.push({ ...CURRENT, oldAdoption: true, oldSelect: true }, { ...CURRENT, engine: "gecko", oldSelect: true });
-  }
-  if (/<noscript/i.test(html)) variants.push({ ...CURRENT, engine: "gecko", rawNoscript: true });
-  const bodyEnd = html.search(/<\/(?:body|html)/i);
-  if (bodyEnd !== -1 && /<[a-z]/i.test(html.slice(bodyEnd))) {
-    variants.push({ ...CURRENT, page: true }, { ...CURRENT, oldAdoption: true, page: true });
-  }
+  const add = (when: boolean, change: Partial<ParserVariant>, to: (variant: ParserVariant) => boolean): void => {
+    if (when) variants.push(...variants.filter(to).map((variant) => ({ ...variant, ...change })));
+  };
+  // Chromium had the older `<select>` only together with the older adoption agency.
+  add(select, { oldSelect: true }, ({ engine, oldAdoption }) => engine !== "blink" || oldAdoption);
+  add(noscript, { rawNoscript: true }, ({ engine }) => engine === "gecko");
+  add(/<command/i.test(html), { oldCommand: true }, ({ engine, oldAdoption }) => engine === "blink" && oldAdoption);
+  add(html.includes("<![CDATA["), { oldCdata: true }, ({ engine }) => engine === "blink");
+  add(page, { page: true }, ({ engine }) => engine !== "gecko");
   const max: ParseCount = { elements: 0, cost: 0, attributes: 0 };
+  const read: Read = { tags: new Map(), texts: new Map() };
   for (const variant of variants) {
-    const count = countVariant(html, limit, variant);
+    const count = countVariant(html, limit, variant, read);
     max.elements = Math.max(max.elements, count.elements);
     max.cost = Math.max(max.cost, count.cost);
     max.attributes = Math.max(max.attributes, count.attributes);
