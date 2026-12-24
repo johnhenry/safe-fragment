@@ -20,11 +20,16 @@ const BROWSERS = (process.env.SF_BROWSERS ?? "chromium,webkit,firefox")
   .map((b) => b.trim())
   .filter(Boolean) as Array<"chromium" | "webkit" | "firefox">;
 
-const POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types dompurify";
+const POLICY =
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; require-trusted-types-for 'script'; trusted-types dompurify";
 const INPUT = '<p style="color:red" onclick="alert(1)">x</p><style>p{color:red}</style><base href="https://example.com/">';
 
 const files: Record<string, () => { contentType: string; body: string }> = {
-  "/": () => ({ contentType: "text/html", body: '<!doctype html><html><head><script type="module" src="/page.js"></script></head><body></body></html>' }),
+  "/": () => ({
+    contentType: "text/html",
+    body: '<!doctype html><html><head><link rel="icon" href="data:,"><script type="module" src="/page.js"></script></head><body></body></html>',
+  }),
+  // The empty icon keeps Firefox from requesting /favicon.ico, which the policy would refuse and log.
   // An import map would be an inline script, which the policy refuses: rewrite the one bare specifier instead.
   "/safe-fragment.js": () => ({
     contentType: "text/javascript",
