@@ -38,7 +38,7 @@ a `DOMParser` made from its window are clean as well. A detached iframe's `DOMIm
   is created on the iframe's window (still one instance per window, so one Trusted Types policy per realm window). Untrusted markup is parsed exactly where it was
   before, into documents with no browsing context; only the document that owns them changed.
 - **`inertRealm: "auto"` is the default and uses the iframe only on Chromium-based engines**, the only ones that report. They are recognized by
-  `navigator.userAgentData`, which only Chromium defines. Firefox and Safari keep the page's own inert document (no behavior change where there was no problem, and
+  `navigator.userAgentData`, which only Chromium defines (in secure contexts only: see the safe-fragment#25 addendum of ADR 0013). Firefox and Safari keep the page's own inert document (no behavior change where there was no problem, and
   Firefox's asynchronous replacement of an iframe's initial document is not something to take on where it buys nothing). `"iframe"` forces it on every engine (with the same
   fallback); `"document"` never adds an iframe. The option is on `sanitizeToFragment`, `sanitizeToFragmentSync`, `preloadSanitizer` and
   `registerSafeFragment`.

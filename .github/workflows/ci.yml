@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Weekly, with the newest Playwright browsers: catches a change to setHTML
+  # that no push would (safe-fragment#4). Reports only; publishes nothing.
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
 
 jobs:
   test:
@@ -11,7 +16,10 @@ jobs:
     with:
       node-versions: '["26"]'
       os: '["ubuntu-latest"]'
+      # The first line: package-lock.json pins Playwright, and Playwright pins the
+      # browsers, so only scheduled and manual runs move to the newest ones.
       gate-commands: |
+        ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'npm install --no-save playwright@latest' || 'true' }}
         npx playwright install --with-deps
         npm run lint
         npm run typecheck

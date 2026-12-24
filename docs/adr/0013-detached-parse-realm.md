@@ -103,3 +103,16 @@ front of the browser's, which this package does not do (see Non-goals in `AGENTS
 and profile with the default options (zero violations in every document), covers the no-realm fallback (same output, no iframe left behind, nothing
 reported except `script-src-attr` on Chromium), and lists `script-src-attr` in the set `inertRealm: "document"` may report on Chromium for inputs
 with handlers. Before that, six tests of that file failed on Chromium 156.0.8078.4.
+
+## Addendum (2026-12-23): Chromium outside a secure context (safe-fragment#25)
+
+`navigator.userAgentData` exists only in secure contexts, so on a page served over plain HTTP (not localhost) `"auto"` did not recognize Chromium,
+parsed in the page's own inert document, and the reports of safe-fragment#13 came back (Chromium 153: 2 × `style-src-attr` for `<p style>`, same
+clean output). `isChromiumLike` now has a second signal, used only when `userAgentData` is missing **and** the page is not a secure context: the
+user agent contains `Chrome/` and `navigator.vendor` is `"Google Inc."`.
+
+- It must not match WebKit, whose Trusted Types policies stop working in a detached window. Safari's user agent has no `Chrome/`, Chrome on iOS
+  uses `CriOS/`, and the vendor there is Apple's; the vendor check also covers a WebKit or Firefox whose user agent string alone is overridden.
+- In a secure context without `userAgentData` nothing changes: that is Firefox, WebKit, or a Chromium older than the property.
+- `test/package/insecure-context.test.ts` opens a real plain-HTTP page in every engine: no CSP report and nothing left in the page anywhere, a realm
+  iframe on Chromium only, and working DOMPurify under Trusted Types on WebKit.

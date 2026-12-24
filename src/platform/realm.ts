@@ -21,7 +21,9 @@
  * page: `style-src-attr`, and on the Chromium 156 line `script-src-attr` for every `on*` attribute (safe-fragment#18).
  *
  * `"auto"` (the default) uses the iframe only on Chromium-based engines, the only ones that report. They are
- * recognized by `navigator.userAgentData`, which only Chromium defines; Firefox and Safari keep the default realm.
+ * recognized by `navigator.userAgentData`, which only Chromium defines, and only in secure contexts; elsewhere (a page
+ * served over plain HTTP) by its user agent and vendor strings (`isChromiumLike`, safe-fragment#25). Firefox and Safari
+ * keep the default realm.
  * `"iframe"` forces the iframe elsewhere too, but there it stays attached: WebKit's Trusted Types policies stop
  * working once their window is detached (measured), and nothing reports there to begin with.
  */
@@ -39,9 +41,18 @@ export interface InertRealm {
 /** Runs on the realm's window while its iframe is still attached (e.g. creating DOMPurify), before it is detached. */
 export type RealmPreparer = (win: Window) => void;
 
+/**
+ * Whether `doc` belongs to a Chromium-based browser. A false positive on WebKit would break DOMPurify under Trusted
+ * Types (ADR 0013), so the string check runs only where `userAgentData` is missing by design (not a secure context),
+ * and asks for both the `Chrome/` token (Safari has none, Chrome on iOS says `CriOS/`) and Chromium's `navigator.vendor`
+ * (WebKit's is Apple's and Firefox's is empty, also when only the user agent string is overridden).
+ */
 function isChromiumLike(doc: Document): boolean {
-  const nav = doc.defaultView?.navigator as (Navigator & { userAgentData?: unknown }) | undefined;
-  return nav !== undefined && nav.userAgentData !== undefined;
+  const win = doc.defaultView;
+  if (!win) return false;
+  const nav = win.navigator as Navigator & { userAgentData?: unknown };
+  if (nav.userAgentData !== undefined) return true;
+  return !win.isSecureContext && nav.userAgent.includes("Chrome/") && nav.vendor === "Google Inc.";
 }
 
 function usesIframe(doc: Document, mode: InertRealmMode): boolean {

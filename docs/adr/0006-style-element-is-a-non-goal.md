@@ -3,7 +3,9 @@
 ## Status
 
 Accepted for 0.0.0. Reopen with an independent review (safe-fragment#1) in hand.
-Leaves the `<style>` item of safe-fragment#11 open as a documented non-goal.
+Looked at again on 2026-12-23, after the maintainer's sign-off of safe-fragment#1:
+still declined until a review by someone outside the project exists, and
+safe-fragment#11 is closed as not planned.
 
 ## Context
 
