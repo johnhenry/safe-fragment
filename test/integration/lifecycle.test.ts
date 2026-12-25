@@ -395,8 +395,10 @@ describe("DOM moves, lazy loading and teardown", () => {
     expect(el.getRenderedRoot()!.textContent).toBe("remote");
 
     // ...but a changed source still re-renders after a move.
+    const rendered = nextEvent(el, "safe-fragment:render");
     el.profile = "plain-text-v1";
-    await settle();
+    await rendered;
+    await settle(); // a second render would show up here
     expect(renders.n).toBe(1);
   });
 
