@@ -80,6 +80,7 @@ export function registerSafeFragment(options: RegisterSafeFragmentOptions = {}):
     maxMarkupCount: options.maxMarkupCount,
     maxAttributesPerTag: options.maxAttributesPerTag,
     resolveCid: options.resolveCid,
+    inertRealm: options.inertRealm,
   });
   registry.define(tagName, ElementClass);
 }
