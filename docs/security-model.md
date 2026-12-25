@@ -54,7 +54,9 @@ of it.
 4. **Fetch** (`src` only; see "The `src` fetch" below).
 5. **Size check.** The string must be at most `maxInputLength` UTF-16 code
    units (default 1,000,000) and, for `mode: "html"` profiles, hold at most
-   `maxMarkupCount` `<` characters (default 6,500), else `SOURCE_TOO_LARGE`.
+   `maxMarkupCount` `<` characters (default 6,500), give no more elements than
+   that when parsed, and have no element with more than `maxAttributesPerTag`
+   attributes (default 250), else `SOURCE_TOO_LARGE`.
    See "Cost and denial of service".
 6. **Sanitization** (`src/sanitize/index.ts`):
    - `mode: "text"` profiles (`plain-text-v1`) skip this whole pipeline:
@@ -233,6 +235,40 @@ component with its own policy name (`safe-fragment-sandbox`); see the README.
   and comment needs a `<`, so this caps the number of nodes the markup spells
   out without parsing it. It overcounts: an end tag has one too, and so does
   text such as `a < b`. `mode: "text"` profiles parse nothing and are exempt.
+- **The same limit applies to the elements the parser would create**
+  (`details: { elementCount, limit }`), because tags do not limit those: the HTML
+  parser opens formatting elements that their own end tag did not close again
+  wherever content follows. `src/sanitize/parse-count.ts` counts them before
+  either engine runs. It follows the parser's tokenizer, open elements, active
+  formatting elements and adoption agency algorithm with names only, builds no
+  DOM, and stops at the limit. Where browsers and versions differ (`<select>`,
+  `<noscript>`, `<dialog>`, nested forms, ...) it takes the highest count, and
+  for table tags misplaced in a `<template>`, where Firefox differs, the most
+  that the rest of the input can create. The same worst case is used when it is
+  unclear whether three open formatting elements are alike, because their
+  attribute values are written differently (`&sol;` and `/`). Four
+  things that take time without adding elements count as elements as well: copies
+  with more than 31 attributes, copies of a tag of 1,000 characters or more,
+  the comparison of each new formatting element with those already open, and
+  elements nested more than 100 deep (about 590 nested elements without end tags
+  reach the default limit; the deepest of 23,000 HTML files at hand had 43).
+- **`<selectedcontent>` copies.** Chromium and WebKit copy the chosen `<option>`
+  into every `<selectedcontent>` of its `<select>` while parsing. The copies are
+  counted. An `<option>` in an `<option>` together with a `<selectedcontent>` is
+  not valid HTML, not every browser handles it, and it is always rejected
+  (`elementCount` is `Infinity`).
+  `test/unit/parse-count.test.ts` compares the counter with the parser of the
+  browser it runs in.
+- `maxAttributesPerTag` (default 250, configurable in the same places) rejects
+  strings with an element that has more attributes than that, with the same code
+  (`details: { attributeCount, limit }`), before either engine runs: a tag's cost
+  grows with the square of its attribute count. The same counter finds them, so
+  scripts, styles, comments and attribute values are not taken for tags.
+  Repeated `<html>` or `<body>` tags are added up; the parser puts their
+  attributes on one element.
+- **The counter is a second implementation of the parser's rules.** If a browser
+  changes them, or if there is a difference the tests have not found, the count
+  can be too low for some input. The other limits still apply then.
 - **Some markup costs more than linearly, on both engines.** Each engine call is
   one synchronous call on the main thread that cannot be interrupted, so the
   input is what has to be bounded. Milliseconds per call with `article-v1`, from `npm run bench` (Chromium 153, AMD Ryzen Z1
@@ -244,11 +280,18 @@ component with its own policy name (`safe-fragment-sandbox`); see the README.
   | 6,500          | 238                                     | 121                 | 27 or less                                   |
   | 10,000         | 478                                     | 219                 | 41 or less                                   |
 
-  The default is 6,500 because the slowest markup in the benchmark, nested
+  The table is without the limits; so many nested elements are now rejected (see
+  above). The default is 6,500 because the slowest markup in the benchmark, nested
   elements on `setHTML`, takes about 250 ms there on desktop Chromium. Firefox
   155 on the same machine took 146 ms (`setHTML`) and 130 ms (DOMPurify) for
   them at 6,500.
 
+- **The limits do not promise a time.** A random search for the slowest input
+  still accepted by `article-v1` (about 9,000 patterns), with the slowest
+  repeated alone in a new page, found up to 1.5 s (`setHTML`) and 2.2 s
+  (DOMPurify) in Chromium 153, 0.6 s and 2.5 s in Firefox 155, and 1.5 s in
+  WebKit 26.6 on a Mac; several times that on a busy machine. Lower
+  `maxMarkupCount` and `maxInputLength` for untrusted input if that is too long.
 - **WebKit is slower.** Safari has no `setHTML` and always takes the DOMPurify
   path. On one busy Apple M2, WebKit 26.6 took 1.5 times (nested elements) to 13
   times (comments) as long as Chromium's DOMPurify path at 10,000 `<`: 874 ms

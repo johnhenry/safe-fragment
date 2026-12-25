@@ -20,8 +20,10 @@ export interface RegisterSafeFragmentOptions {
   loadDOMPurify?: DOMPurifyLoader;
   /** Longest markup string accepted per render, in UTF-16 code units (default 1,000,000); longer sources reject with `SOURCE_TOO_LARGE`. */
   maxInputLength?: number;
-  /** Most `<` characters accepted per render (default 6,500), to limit how long the sanitizer runs; more reject with `SOURCE_TOO_LARGE`. See `SanitizeToFragmentOptions.maxMarkupCount`. */
+  /** Most `<` characters, and most elements the parser makes of them, accepted per render (default 6,500), to limit how long the sanitizer runs; more reject with `SOURCE_TOO_LARGE`. See `SanitizeToFragmentOptions.maxMarkupCount`. */
   maxMarkupCount?: number;
+  /** Most attributes accepted on one element (default 250); more reject with `SOURCE_TOO_LARGE`. See `SanitizeToFragmentOptions.maxAttributesPerTag`. */
+  maxAttributesPerTag?: number;
   /** Resolves `cid:` URLs for profiles that allow them (email-v1). The library never fetches them; see `CidResolver`. */
   resolveCid?: CidResolver;
   /**
@@ -76,6 +78,7 @@ export function registerSafeFragment(options: RegisterSafeFragmentOptions = {}):
     fetchCapability,
     maxInputLength: options.maxInputLength,
     maxMarkupCount: options.maxMarkupCount,
+    maxAttributesPerTag: options.maxAttributesPerTag,
     resolveCid: options.resolveCid,
   });
   registry.define(tagName, ElementClass);
@@ -88,7 +91,7 @@ const classCache = new WeakMap<object, ReturnType<typeof createSafeFragmentEleme
  * built with default options and cached per `HTMLElement` base. Use it to
  * subclass or `customElements.define` the element yourself, or to
  * `instanceof`-check one. `registerSafeFragment()` builds its own class
- * (with your `fetch`/`maxInputLength`/`maxMarkupCount` options) and is the usual route.
+ * (with your `fetch`/`maxInputLength`/`maxMarkupCount`/`maxAttributesPerTag` options) and is the usual route.
  */
 export function getSafeFragmentElementClass(htmlElementBase?: typeof HTMLElement): ReturnType<typeof createSafeFragmentElementClass> {
   const base = htmlElementBase ?? getHTMLElementBase();

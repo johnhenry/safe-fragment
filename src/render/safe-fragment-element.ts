@@ -18,6 +18,8 @@ export interface SafeFragmentElementDeps {
   maxInputLength?: number;
   /** Most `<` characters accepted from any source; see `SanitizeOptions.maxMarkupCount`. */
   maxMarkupCount?: number;
+  /** Most attributes accepted on one tag, from any source; see `SanitizeOptions.maxAttributesPerTag`. */
+  maxAttributesPerTag?: number;
   /** Resolver for `cid:` URLs (email-v1); see `CidResolver`. */
   resolveCid?: CidResolver;
   /** Where the engines parse; see `SanitizeOptions.inertRealm`. Default `"auto"`. */
@@ -368,6 +370,7 @@ export function createSafeFragmentElementClass(
           truncated: false,
           maxInputLength,
           maxMarkupCount: deps.maxMarkupCount,
+          maxAttributesPerTag: deps.maxAttributesPerTag,
           idPolicy,
           resolveCid: deps.resolveCid,
           inertRealm: deps.inertRealm,

@@ -20,6 +20,11 @@ export interface SanitizeToFragmentOptions {
    * input in Safari, where sanitizing is slower. Not applied to `plain-text-v1`. `Infinity` turns it off.
    */
   maxMarkupCount?: number;
+  /**
+   * Most attributes accepted on one element (default 250); more throws `SOURCE_TOO_LARGE`. A tag's cost grows with the
+   * square of this number. Not applied to `plain-text-v1`. `Infinity` turns it off.
+   */
+  maxAttributesPerTag?: number;
   /** Base URL that protocol-relative URLs inherit their scheme from. Defaults to `document.baseURI`. */
   baseUrl?: string;
   /**
@@ -77,6 +82,7 @@ export async function sanitizeToFragment(html: string, options: SanitizeToFragme
   return sanitize(doc, html, profile, {
     maxInputLength: options.maxInputLength,
     maxMarkupCount: options.maxMarkupCount,
+    maxAttributesPerTag: options.maxAttributesPerTag,
     baseUrl: options.baseUrl,
     loadDOMPurify: options.loadDOMPurify,
     idPolicy: options.idPolicy,
@@ -97,6 +103,7 @@ export function sanitizeToFragmentSync(html: string, options: SanitizeToFragment
   return sanitizeSync(doc, html, profile, {
     maxInputLength: options.maxInputLength,
     maxMarkupCount: options.maxMarkupCount,
+    maxAttributesPerTag: options.maxAttributesPerTag,
     baseUrl: options.baseUrl,
     idPolicy: options.idPolicy,
     resolveCid: options.resolveCid,
