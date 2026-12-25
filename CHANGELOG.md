@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: `registerSafeFragment({ inertRealm })` was ignored** ([#27](https://github.com/johnhenry/safe-fragment/issues/27)). `<safe-fragment>` always used `"auto"`; now `"document"` keeps it from adding an iframe to the page, as `sanitizeToFragment({ inertRealm })` already did.
+
 ## 0.1.0 (2026-12-24)
 
 **Before you upgrade: some input that was accepted before is now rejected with `SOURCE_TOO_LARGE`.** The defaults are 6,500 `<` characters or parsed elements (`maxMarkupCount`) and 250 attributes on one element (`maxAttributesPerTag`). Raise them for large trusted documents. Everyone who renders untrusted input should upgrade.
