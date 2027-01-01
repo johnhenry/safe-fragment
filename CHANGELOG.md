@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0 (2027-01-01)
+
+- **Needs Node 26 or newer.** In browsers nothing changes.
+
 ## 0.1.1 (2026-12-30)
 
 - **Fixed: `registerSafeFragment({ inertRealm })` was ignored** ([#27](https://github.com/johnhenry/safe-fragment/issues/27)). `<safe-fragment>` always used `"auto"`; now `"document"` keeps it from adding an iframe to the page, as `sanitizeToFragment({ inertRealm })` already did.
