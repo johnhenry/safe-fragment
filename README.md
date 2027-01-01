@@ -60,8 +60,8 @@ version to migrate from.
 `dompurify` (pinned to an exact version) is a normal dependency, installed
 automatically; it is loaded lazily, only on browsers without
 `Element.setHTML` (Safari today) or when you force the fallback. The shipped
-ESM/CJS output targets evergreen browsers; Node >= 26 is only the toolchain
-(`devEngines`). Importing the package in Node/SSR is safe: nothing touches
+ESM/CJS output targets evergreen browsers; installing the package and
+importing it in Node need Node 26 or newer (`engines`). Importing the package in Node/SSR is safe: nothing touches
 the DOM until you call a `register*` function.
 
 ### No bundler / import map
@@ -552,7 +552,7 @@ npm test
 
 Requirements:
 
-- **Node 26 or later, and npm** (`devEngines`; CI runs Node 26 on
+- **Node 26 or later, and npm** (`engines`; CI runs Node 26 on
   `ubuntu-latest`).
 - **Playwright's Chromium, WebKit and Firefox.** `npm test` and
   `npm run examples` run in real browsers (Vitest Browser Mode), not jsdom,
